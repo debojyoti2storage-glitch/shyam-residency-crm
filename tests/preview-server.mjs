@@ -40,7 +40,7 @@ http.createServer(async (req, res) => {
   if (path.startsWith('..')) return send('text/plain', 'Not found', 404);
   try {
     let content = await readFile(join(DOCS, path));
-    if (path.endsWith('config.js')) content = String(content).replace("API_URL: ''", "API_URL: '/api'").replace("CLIENT_ID: ''", "CLIENT_ID: 'local'");
+    if (path.endsWith('config.js')) content = String(content).replace(/API_URL: '.*?'/, "API_URL: '/api'").replace(/CLIENT_ID: '.*?'/, "CLIENT_ID: 'local'");
     return send(TYPES[extname(path)] || 'application/octet-stream', content);
   } catch {
     return send('text/plain', 'Not found', 404);
