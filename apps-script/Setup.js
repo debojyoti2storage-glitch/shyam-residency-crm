@@ -150,6 +150,7 @@ function ensureDefaults_(store) {
   store.insertMany('Settings', Object.keys(CRMCore.DEFAULT_SETTINGS)
     .filter(function (key) { return keys.indexOf(key) < 0; })
     .map(function (key) { return { key: key, value: JSON.stringify(CRMCore.DEFAULT_SETTINGS[key]) }; }));
+  if (keys.indexOf('anyGoogleAccount') < 0) store.insert('Settings', { key: 'anyGoogleAccount', value: 'TRUE' });
   if (!store.all('Templates').length) store.insertMany('Templates', CRMCore.DEFAULT_TEMPLATES);
 }
 

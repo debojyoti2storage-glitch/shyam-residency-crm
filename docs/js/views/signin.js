@@ -1,8 +1,8 @@
 // Sign-in screen. params.error (an ApiError from bootstrap) explains why the user landed here.
-import { CONFIG } from '../config.js';
+import { CONFIG, isConfigured } from '../config.js';
 import { renderButton, signOut, currentEmail, getToken, onChange } from '../auth.js';
 import { h } from '../ui.js';
-import { call, isDemo } from '../api.js';
+import { call } from '../api.js';
 
 export function render(container, params = {}) {
   let alive = true;
@@ -10,22 +10,26 @@ export function render(container, params = {}) {
   const buttonBox = h('div');
   const card = h('section', { class: 'card stack signin' },
     h('h1', null, `${CONFIG.PROJECT_NAME} CRM`),
-    h('p', { class: 'muted' }, 'Sign in with the Google account your admin added to the staff list.'),
+    h('p', { class: 'muted' }, 'Sign in with your Google account to continue.'),
     message,
     buttonBox);
   container.replaceChildren(card);
 
   const showButton = () => {
     buttonBox.replaceChildren();
-    if (isDemo) buttonBox.append(h('a', { class: 'btn btn-primary', href: '#/' }, 'Continue to the demo'));
-    else renderButton(buttonBox);
+    if (isConfigured()) renderButton(buttonBox);
+    else {
+      buttonBox.append(h('div', { class: 'stack' },
+        h('button', { type: 'button', class: 'btn', disabled: true }, 'Sign in with Google'),
+        h('p', { class: 'muted small' }, 'The login is not connected to Google yet.')));
+    }
   };
 
   const showNotStaff = () => {
     const who = currentEmail();
     message.replaceChildren(
-      h('p', null, h('strong', null, who || 'This Google account'), ' is not on the staff list, or has been deactivated.'),
-      h('p', null, 'Ask your admin to add this email under Admin > Staff, or use a different account.'),
+      h('p', null, h('strong', null, who || 'This Google account'), ' does not have access to this CRM.'),
+      h('p', null, 'Ask the owner of the CRM sheet to add this email to the Staff tab or set it active, or use a different account.'),
       h('button', {
         type: 'button',
         class: 'btn',
@@ -43,7 +47,7 @@ export function render(container, params = {}) {
   };
 
   if (params.error || params.code) showError(params.error || params);
-  else if (!isDemo && getToken()) {
+  else if (getToken()) {
     // Signed in but still here: ask the server why.
     message.replaceChildren(h('p', { class: 'muted' }, 'Checking your access...'));
     call('bootstrap', {}).then(

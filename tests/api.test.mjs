@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 import { CONFIG } from '../docs/js/config.js';
-import { acceptCredential, getToken, decodeJwt, invalidate, onChange, setDemoUser } from '../docs/js/auth.js';
+import { acceptCredential, getToken, decodeJwt, invalidate, onChange } from '../docs/js/auth.js';
 
 CONFIG.API_URL = 'https://script.example.test/exec';
-const { call, ApiError, isDemo } = await import('../docs/js/api.js');
+const { call, ApiError } = await import('../docs/js/api.js');
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (claims) => `${b64({ alg: 'RS256' })}.${b64(claims)}.sig`;
@@ -48,7 +46,6 @@ test('unusable or expired credentials are refused; a fast device clock is tolera
 test('no token: UNAUTHENTICATED without contacting the server', async (t) => {
   invalidate();
   const calls = mockFetch(t, () => reply({ ok: true, data: {} }));
-  assert.equal(isDemo, false);
   await rejects(call('bootstrap'), 'UNAUTHENTICATED');
   assert.equal(calls.length, 0);
 });
@@ -108,23 +105,4 @@ test('gives up after 30 seconds', async (t) => {
   const pending = rejects(call('bootstrap'), 'NETWORK', /too long/);
   t.mock.timers.tick(30000);
   await pending;
-});
-
-test('demo mode runs CRMCore locally and never calls the network', async (t) => {
-  const core = readFileSync(new URL('../docs/demo/core.js', import.meta.url), 'utf8');
-  globalThis.CRMCore = vm.runInThisContext(`${core}\n;CRMCore;`);
-  CONFIG.API_URL = '';
-  const demo = await import('../docs/js/api.js?demo-instance');
-  const calls = mockFetch(t, () => reply({}));
-  assert.equal(demo.isDemo, true);
-  setDemoUser('admin@example.com');
-  const all = await demo.call('bootstrap');
-  assert.equal(all.me.role, 'admin');
-  const { lead } = await demo.call('lead.save', { lead: { name: 'Test Person', mobile: '9000000077' } });
-  assert.ok((await demo.call('bootstrap')).leads.some((l) => l.id === lead.id));
-  await assert.rejects(demo.call('lead.save', { lead: { name: '' } }), (e) => e.name === 'ApiError' && e.code === 'VALIDATION');
-  setDemoUser('nobody@example.com');
-  await assert.rejects(demo.call('bootstrap'), (e) => e.code === 'FORBIDDEN');
-  assert.equal(calls.length, 0);
-  CONFIG.API_URL = 'https://script.example.test/exec';
 });

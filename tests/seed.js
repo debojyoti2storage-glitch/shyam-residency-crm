@@ -1,5 +1,5 @@
-// Invented demo data. Every name, number and email here is made up.
-// Dates are relative to the day the demo is opened.
+// Made-up records for the automatic tests only. Not part of the website.
+// Dates are relative to the day passed in.
 
 export function seed(todayISO) {
   const day = (offset) => {
@@ -31,7 +31,7 @@ export function seed(todayISO) {
     ['Deepa Kulkarni', S1, 'WIP', 'Property portal', '2 BHK', '58 lakh', 'North side', 'Medium', 6, 'Comparing two projects.', 'Share floor plan'],
     ['Vikram Sethi', S1, 'WIP', 'Google Ads', '3 BHK', '90 lakh', 'Ring road', 'High', 9, 'Loan pre-approval in progress.', 'Confirm visit day'],
     ['Anita Fernandes', S2, 'WIP', 'Website', '2 BHK', '52 lakh', 'West end', 'Medium', 12, '', 'Send brochure'],
-    ['Suresh Iyer', S2, 'WIP', 'Newspaper', '1 BHK', '35 lakh', 'Old town', 'Low', 15, 'Buying next year.', 'Check after a month'],
+    ['Suresh Iyer', S2, 'Wait list', 'Newspaper', '1 BHK', '35 lakh', 'Old town', 'Low', 15, 'Buying next year.', 'Check after a month'],
     ['Farah Khan', A, 'WIP', 'Channel partner', '4 BHK', '1.4 crore', 'Lake view', 'Medium', 8, '', 'Share payment plan'],
     ['Nitin Bose', S1, 'WIP', 'Instagram', '2 BHK', '50 lakh', 'Station road', 'Medium', 20, 'Waiting for family to travel.', 'Call on the weekend'],
     ['Meera Chawla', S1, 'Site Visit Planned', 'Walk-in', '3 BHK', '85 lakh', 'Ring road', 'High', 5, 'Coming with parents.', 'Meet at site'],
@@ -56,7 +56,8 @@ export function seed(todayISO) {
       mobile: '90000000' + pad(i + 1, 2),
       email: i % 3 === 0 && name !== 'No name' ? name.toLowerCase().replace(/ /g, '.') + '@example.com' : '',
       requirement, budget, assignedTo, status, deadReason: deadReason || '', remark, interest, nextAction,
-      createdAt: at(-age), updatedAt: at(-Math.min(age, 1))
+      createdAt: at(-age), updatedAt: at(-Math.min(age, 1)),
+      missedCalls: i === 3 ? '2' : '', lastMissed: i === 3 ? 'Busy' : '', lastMissedAt: i === 3 ? at(-1) : ''
     };
   });
   const owner = (n) => Leads[n - 1].assignedTo;
@@ -132,7 +133,7 @@ export function seed(todayISO) {
     sources: ['Walk-in', 'Reference', 'Website', 'Facebook', 'Instagram', 'Google Ads', 'Hoarding',
       'Newspaper', 'Property portal', 'Channel partner', 'Other'],
     requirements: ['1 BHK', '2 BHK', '3 BHK', '4 BHK', 'Shop', 'Office', 'Other'],
-    statuses: ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'],
+    statuses: ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Wait list', 'Dead'],
     deadReasons: ['Budget mismatch', 'Bought elsewhere', 'Location not suitable',
       'Requirement not available', 'Not responding', 'Plan postponed', 'Wrong number', 'Other'],
     visitTypes: ['1st Visit', '2nd Visit', '3rd Visit', 'Further visit'],

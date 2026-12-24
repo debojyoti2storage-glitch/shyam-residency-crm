@@ -2,11 +2,11 @@
 
 Real-estate (flat sales) CRM. Static site on GitHub Pages (`/docs`) -> Google Apps Script web app -> Google Sheet.
 No build step, no runtime dependencies except Google Identity Services. Vanilla ES modules, Node 20+ for tests (`node --test`).
-The repo is PUBLIC: never put real customer names, phones, emails, sheet IDs or secrets in it. Demo data is invented; demo phones use 90000000NN.
+The repo is PUBLIC: never put real customer names, phones, emails, sheet IDs or secrets in it. Test data is invented; test phones use 90000000NN.
 
 ## 1. File ownership (never edit another owner's files)
 
-- **A, backend**: `apps-script/{Core.js,Store.js,Auth.js,Code.js,Setup.js,appsscript.json}`, `docs/demo/seed.js`, `docs/demo/core.js` (generated), `scripts/sync-core.mjs`, `tests/core.test.mjs`, `tests/backend.test.mjs`, `tests/setup.test.mjs`, `package.json`
+- **A, backend**: `apps-script/{Core.js,Store.js,Auth.js,Code.js,Setup.js,appsscript.json}`, `tests/seed.js`, `tests/core.test.mjs`, `tests/backend.test.mjs`, `tests/setup.test.mjs`, `package.json`
 - **B, screens**: `docs/index.html`, `docs/css/app.css`, `docs/js/{app.js,ui.js,store.js,format.js}`, `docs/js/views/{dashboard,today,leads,pipeline,lead,visits,bookings}.js`, `docs/favicon.svg`, `tests/format.test.mjs`
 - **C, access + WhatsApp + admin**: `docs/js/{config.js,api.js,auth.js,whatsapp.js}`, `docs/js/views/{signin,admin}.js`, `tests/{whatsapp,api}.test.mjs`, `README.md`, `SETUP.md`
 
@@ -24,7 +24,7 @@ Every value is a string unless noted. Dates `YYYY-MM-DD`. Timestamps ISO UTC. Em
 - **Settings**: key, value (value = JSON array string). Keys: sources, requirements, statuses, deadReasons, visitTypes, interestLevels
 
 IDs: leads continue `SRP-001`; others `V-`, `F-`, `B-`, `A-`, `T-` + 4-digit sequence. Allocate from the max existing number, under the lock.
-Statuses: New, Called, WIP, Site Visit Planned, Site Visit Done, Booked, Dead. These seven are fixed in code (settings.save rejects changes to `statuses`).
+Statuses: New, Called, WIP, Site Visit Planned, Site Visit Done, Booked, Wait list, Dead. These eight are fixed in code (settings.save rejects changes to `statuses`).
 
 ## 3. API
 
@@ -41,6 +41,7 @@ Codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, VALIDATION, DUPLICATE, CONFLICT, B
 | booking.save | {booking} | {booking, lead} |
 | lead.history | {leadId} | {activity:[...]} newest first |
 | whatsapp.log | {leadId, templateId} | {activity} |
+| call.missed | {leadId, result: Busy/Unreachable/No answer} | {lead}: counted; Called goes back to New |
 | staff.save (admin) | {staff} | {staff} |
 | template.save (admin) | {template} | {template} |
 | settings.save (admin) | {key, values:[string]} | {key, values} |
@@ -53,16 +54,15 @@ Rules:
 - `staff` in bootstrap: all rows, but only admins receive colleagues' mobile numbers. `templates`: staff get active only.
 - Lead validation: name required; mobile normalised to a 10-digit Indian number (strip +91/0/spaces), or 8-15 digits with leading `+` for foreign; either mobile or remark required; email format; status in list; Dead requires deadReason; field length max 5000.
 - Duplicate mobile (compare across ALL leads) -> DUPLICATE unless allowDuplicate. The message names the existing lead.
-- visit.save with date <= today moves lead New/Called/WIP/Site Visit Planned -> Site Visit Done; future date moves New/Called/WIP -> Site Visit Planned. Interest copied to lead when set. booking.save not Cancelled sets lead Booked; cancelling sets it to WIP.
+- visit.save with date <= today moves lead New/Called/WIP/Wait list/Site Visit Planned -> Site Visit Done; future date moves New/Called/WIP/Wait list -> Site Visit Planned. Interest copied to lead when set. booking.save not Cancelled sets lead Booked; cancelling sets it to WIP.
 - An admin cannot deactivate or demote the last active admin.
 - Each write appends one Activity row (detail = short human text naming changed fields).
 
-`Core.js` is PURE (no Google globals) so it runs in Apps Script, Node and the browser demo:
+`Core.js` is PURE (no Google globals) so it runs in Apps Script and Node:
 `var CRMCore = (function(){ ... return { handle, SCHEMA, DEFAULT_SETTINGS, DEFAULT_TEMPLATES, normaliseMobile }; })();`
 `CRMCore.handle(store, ctx, action, payload)` returns data or throws `{code,message}`. `ctx = {email, now: ISO string, today: 'YYYY-MM-DD'}`.
 store: `{all(tab) -> array of plain objects, insert(tab, obj), update(tab, keyField, keyValue, obj)}`. Synchronous.
-handle looks up ctx.email in Staff (case-insensitive, active) itself; missing -> FORBIDDEN.
-`scripts/sync-core.mjs` copies Core.js to `docs/demo/core.js` with a generated banner; a test fails if they differ.
+handle looks up ctx.email in Staff (case-insensitive, active) itself; missing -> FORBIDDEN. While Settings `anyGoogleAccount` is TRUE, Code.js first adds an unlisted signed-in email to Staff (role staff); a listed inactive person stays blocked.
 
 Apps Script: doPost holds a script lock (write actions, 20 s, else BUSY). Auth.js verifies the ID token through `https://oauth2.googleapis.com/tokeninfo?id_token=` and checks aud = script property CLIENT_ID, iss, exp, email_verified; cache by SHA-256 of the token for min(5 min, remaining life). Store.js reads by header name, writes plain-text format and prefixes `'` to strings starting with = + - @ so nothing becomes a formula, and undoes it on read. Convert any Date cells back to ISO strings in Asia/Kolkata.
 Setup.js: container-bound. `setup()` is idempotent: creates missing tabs + headers + default settings/templates, never makes anyone an admin, then imports from tab `Sales Tracking` once (flag in script properties). Never edits or deletes the original tabs. Setup also adds a "CRM" menu (onOpen) with "Set up / repair" and "Set client ID".
@@ -72,15 +72,15 @@ Visit Date/Type/Attendees may hold several newline-separated values, one per vis
 
 ## 4. Front-end module interfaces
 
-- `config.js`: `export const CONFIG = {API_URL:'', CLIENT_ID:'', PROJECT_NAME:'Shyam Residency'}`. Empty API_URL, or `?demo=1` in the URL, = demo mode.
-- `api.js`: `export async function call(action, payload)` returns data, throws `ApiError {code,message}`; `export const isDemo`. Demo mode loads `demo/core.js` (classic script) + `demo/seed.js` and runs CRMCore against an in-memory store persisted to sessionStorage (`try/catch`). Real mode: 30 s timeout, network failure code NETWORK, never auto-retries writes.
-- `demo/seed.js`: `export function seed(todayISO)` returns {tabName: rows} with ~24 leads, relative dates (some overdue, today, upcoming), 3 staff (1 admin), all statuses. Demo emails `*@example.com`; admin is `admin@example.com`, staff `staff1@example.com`, `staff2@example.com`.
-- `auth.js`: `init()`, `getToken()` (null if expired; token in memory only), `signOut()`, `renderButton(el)`, `onChange(fn)`, `setDemoUser(email)`, `currentDemoEmail()`. On UNAUTHENTICATED the app shows sign-in without losing typed form data where practical.
+- `config.js`: `export const CONFIG = {API_URL:'', CLIENT_ID:'', PROJECT_NAME:'Shyam Residency'}`. The login page always comes first; there is no demo mode.
+- `api.js`: `export async function call(action, payload)` returns data, throws `ApiError {code,message}`. 30 s timeout, network failure code NETWORK, never auto-retries writes.
+- `tests/seed.js` (tests only): `export function seed(todayISO)` returns {tabName: rows} with ~24 leads, relative dates (some overdue, today, upcoming), 3 staff (1 admin), all statuses. Test emails `*@example.com`; admin is `admin@example.com`, staff `staff1@example.com`, `staff2@example.com`.
+- `auth.js`: `init()`, `getToken()` (null if expired; token in memory only), `signOut()`, `renderButton(el)`, `onChange(fn)`. On UNAUTHENTICATED the app shows sign-in without losing typed form data where practical.
 - `store.js`: `state` (bootstrap data), `load()`, `subscribe(fn)`, `save(action,payload)` calls the API and merges returned rows into state, lookups `leadById, staffName, visitsFor, followUpsFor, bookingFor`.
 - `ui.js`: `h(tag, props, ...children)` DOM builder (text via textContent only, NO innerHTML with data anywhere), `toast(msg, kind)`, `openDialog({title, body, actions})` using `<dialog>`, `formDialog({title, fields, values, submitLabel, onSubmit})` where field = {name,label,type:text|tel|email|date|number|select|textarea|checkbox,options,required,hint}; shows errors inline, keeps input on failure, disables submit while saving; `icon(name)`, `emptyState(...)`.
 - Each view: `export function render(container, params)`; may return a cleanup function.
 - `whatsapp.js`: `openWhatsApp(lead)` (template picker dialog with editable preview, then opens `https://wa.me/<digits>?text=` with `noopener`, then logs whatsapp.log), pure helpers `waNumber(mobile)` (10 digits -> 91 prefix) and `fillTemplate(body, vars)`. Placeholders: {name} {staff} {project} {requirement} {visitDate} {flat}. An unfilled placeholder blocks opening with a clear message. UI says "WhatsApp opened", never "sent". The window must be opened synchronously in the click.
-- Routes (hash): `#/`, `#/calls`, `#/today`, `#/leads`, `#/pipeline`, `#/lead/SRP-001`, `#/visits`, `#/bookings`, `#/admin` (admin only).
+- Routes (hash): `#/`, `#/calls`, `#/waitlist`, `#/broadcast`, `#/today`, `#/leads`, `#/pipeline`, `#/lead/SRP-001`, `#/visits`, `#/bookings`, `#/admin` (admin only).
 
 ## 5. Visual direction
 

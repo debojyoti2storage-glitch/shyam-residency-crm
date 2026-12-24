@@ -1,7 +1,7 @@
 import { h, icon, emptyState } from '../ui.js';
 import { state, leadById, staffName } from '../store.js';
 import { bucketFollowUps, dayParts, relativeDay, addDays, fmtDate } from '../format.js';
-import { contactButtons, doneForm, followUpForm, leadHref, staffOptions } from './lead.js';
+import { contactButtons, callResultButton, doneForm, followUpForm, leadHref, staffOptions } from './lead.js';
 
 // Kept while the app is open, so a save does not reset the choice.
 let person = '';
@@ -30,7 +30,7 @@ export function render(container) {
     return dueRow(f.dueDate, tone, lead,
       [f.remark, [tone === 'overdue' ? relativeDay(f.dueDate, state.today) : '', lead.requirement, staffName(lead.assignedTo)].filter(Boolean).join(', ')],
       [
-        contactButtons(lead),
+        contactButtons(lead), callResultButton(lead),
         h('button', { type: 'button', class: 'btn btn-primary', onclick: () => doneForm(f) }, icon('check'), 'Mark done'),
         h('button', { type: 'button', class: 'btn btn-quiet btn-icon', 'aria-label': `Change follow-up for ${lead.name}`, title: 'Change date', onclick: () => followUpForm(lead, f) }, icon('edit'))
       ]);

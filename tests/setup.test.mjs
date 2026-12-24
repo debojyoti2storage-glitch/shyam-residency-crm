@@ -65,7 +65,7 @@ test('setup creates tabs and defaults, and reports what it did', () => {
   assert.deepEqual(env.rows('Staff'), [
     { email: 'admin@example.com', name: 'admin', role: 'admin', mobile: '', active: true }
   ]);
-  assert.equal(env.rows('Settings').length, 6);
+  assert.equal(env.rows('Settings').length, 7);
   assert.equal(env.rows('Templates').length, 5);
   assert.equal(env.properties.SPREADSHEET_ID, 'fake-sheet-id');
   assert.equal(env.summary.leads, 3);

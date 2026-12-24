@@ -5,9 +5,5 @@ export const CONFIG = {
   PROJECT_NAME: 'Shyam Residency',
 };
 
-/** Demo mode: no API_URL configured yet, or ?demo=1 in the address. */
-export function demoMode() {
-  if (!CONFIG.API_URL) return true;
-  if (typeof location === 'undefined') return false;
-  return new URLSearchParams(location.search).get('demo') === '1';
-}
+/** Both values are needed before anyone can sign in. */
+export const isConfigured = () => !!(CONFIG.API_URL && CONFIG.CLIENT_ID);

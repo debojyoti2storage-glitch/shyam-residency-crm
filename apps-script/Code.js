@@ -1,6 +1,6 @@
 /* Web app entry point. POST body (text/plain): {action, idToken, payload}. */
 
-var WRITE_ACTIONS = ['lead.save', 'visit.save', 'followUp.save', 'booking.save', 'whatsapp.log',
+var WRITE_ACTIONS = ['lead.save', 'visit.save', 'followUp.save', 'booking.save', 'whatsapp.log', 'call.missed',
   'staff.save', 'template.save', 'settings.save'];
 var ERROR_CODES = ['UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION', 'DUPLICATE',
   'CONFLICT', 'BUSY', 'SERVER'];
@@ -34,6 +34,7 @@ function run_(e) {
   }
   var email = Auth.email(body.idToken);
   if (WRITE_ACTIONS.indexOf(body.action) < 0) {
+    if (body.action === 'bootstrap') admitNewcomer_(email);
     var result = handle_(email, body);
     return body.action === 'bootstrap' && adoptTypedLeads_() ? handle_(email, body) : result;
   }
@@ -62,6 +63,22 @@ function context_(email) {
     now: now.toISOString(),
     today: Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd')
   };
+}
+
+/* While Settings > anyGoogleAccount is TRUE, a first sign-in adds the person to the Staff tab. */
+function admitNewcomer_(email) {
+  var ss = spreadsheet_();
+  if (!CRMCore.isNewcomer(Store.create(ss), email)) return;
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_MS)) {
+    throw { code: 'BUSY', message: 'The system is busy. Please try again.' };
+  }
+  try {
+    CRMCore.admitNewcomer(Store.create(ss), context_(email));
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* Picks up numbers typed into the Leads tab. Returns how many became leads. */

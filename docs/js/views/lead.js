@@ -3,7 +3,7 @@ import { h, clear, icon, toast, openDialog, formDialog, emptyState, statusBadge 
 import { state, load, save, leadById, staffName, visitsFor, followUpsFor, bookingFor } from '../store.js';
 import { call } from '../api.js';
 import { openWhatsApp, waDisabledReason } from '../whatsapp.js';
-import { STATUSES, NO_NAME, fmtDate, fmtDateTime, fmtMobile, fmtAmount, telHref, relativeDay, isTrue } from '../format.js';
+import { STATUSES, MISSED_CALLS, NO_NAME, fmtDate, fmtDateTime, fmtMobile, fmtAmount, telHref, relativeDay, isTrue } from '../format.js';
 
 export const BOOKING_STATUSES = ['Token received', 'Agreement done', 'Cancelled'];
 export const leadHref = (id) => `#/lead/${encodeURIComponent(id)}`;
@@ -204,7 +204,7 @@ export function bookingForm(lead, booking) {
   });
 }
 
-/** Move a lead to another status; Dead asks why, Booked asks for the booking. */
+/** Move a lead to another status; Dead asks why, Wait list when to try again, Booked asks for the booking. */
 export async function changeStatus(lead, status) {
   if (!status || status === lead.status) return;
   if (status === 'Dead') {
@@ -214,6 +214,10 @@ export async function changeStatus(lead, status) {
       submitLabel: 'Mark dead',
       onSubmit: ({ deadReason }) => submit('lead.save', { lead: { ...edit(lead), status, deadReason } }, `${lead.name} marked dead`).then(() => true)
     });
+    return;
+  }
+  if (status === 'Wait list') {
+    waitForm(lead);
     return;
   }
   const booking = bookingFor(lead.id);
@@ -239,6 +243,72 @@ export async function markCalled(lead) {
   }
 }
 
+const nameOf = (lead) => (lead.name === NO_NAME ? fmtMobile(lead.mobile) || lead.id : lead.name);
+
+/** Not now, maybe later: keeps the lead, with an optional follow-up to try again. */
+export function waitForm(lead) {
+  let moved = false;
+  return formDialog({
+    title: `Move ${nameOf(lead)} to the wait list`,
+    fields: [
+      { name: 'date', label: 'Try again on', type: 'date', hint: 'Shows under Today on that day and replaces any open follow-up. Leave empty if you do not know yet.' },
+      { name: 'note', label: 'What did they say?', type: 'textarea' }
+    ],
+    submitLabel: 'Move to wait list',
+    onSubmit: async ({ date, note }) => {
+      if (date && date <= state.today) throw new Error('Choose a date after today.');
+      // If the second save fails, a retry must not repeat the first.
+      if (!moved) {
+        const patch = { ...edit(lead), status: 'Wait list' };
+        if (note) patch.remark = [lead.remark, note].filter(Boolean).join('\n');
+        if (!lead.assignedTo) patch.assignedTo = state.me.email;
+        await submit('lead.save', { lead: patch });
+        moved = true;
+      }
+      // Older plans no longer apply, and would otherwise show as overdue.
+      for (const old of followUpsFor(lead.id).filter((f) => !isTrue(f.done))) {
+        await submit('followUp.save', { followUp: { ...edit(old), done: true, outcome: 'Moved to the wait list' } });
+      }
+      if (date) {
+        await submit('followUp.save', { followUp: { leadId: lead.id, dueDate: date, remark: ['Wait list: try again.', note].filter(Boolean).join(' ') } });
+      }
+      toast(date ? `On the wait list. Try again on ${fmtDate(date)}.` : 'Moved to the wait list', 'ok');
+    }
+  });
+}
+
+/** 'Busy, 2 missed calls, last 24 Dec 2026, 3:05 pm', or ''. */
+export function missedText(lead) {
+  const n = Number(lead.missedCalls) || 0;
+  return n ? `${lead.lastMissed}, ${n} missed ${n === 1 ? 'call' : 'calls'}, last ${fmtDateTime(lead.lastMissedAt)}` : '';
+}
+
+/** Asks how a call went and does the matching next step. */
+export function callResult(lead) {
+  const choice = (text, onclick, kind) => h('button', { type: 'button', class: ['btn', kind], onclick }, text);
+  const then = (fn) => () => { dialog.close(); fn(); };
+  const missed = async (result) => {
+    try {
+      await save('call.missed', { leadId: lead.id, result });
+      toast(`${nameOf(lead)}: ${result.toLowerCase()}. Kept in the list to call again.`, 'ok');
+    } catch (err) {
+      reportError(err);
+    }
+  };
+  const first = ['New', 'Called'].includes(lead.status);
+  const dialog = openDialog({
+    title: `How did the call to ${nameOf(lead)} go?`,
+    body: h('div', { class: 'stack' },
+      choice('Spoke: fill in details', then(() => leadForm(lead, first ? { status: 'WIP' } : {})), 'btn-primary'),
+      MISSED_CALLS.map((result) => choice(result, then(() => missed(result)))),
+      lead.status === 'Wait list' ? null : choice('Not now: move to wait list', then(() => waitForm(lead))),
+      choice('Wrong number or never interested', then(() => changeStatus(lead, 'Dead'))))
+  });
+  return dialog;
+}
+
+export const callResultButton = (lead) => h('button', { type: 'button', class: 'btn', onclick: () => callResult(lead) }, icon('check'), 'Call result');
+
 /** Call and WhatsApp buttons. Calling a new number also marks it as called. */
 export function contactButtons(lead, compact) {
   const tel = telHref(lead.mobile);
@@ -254,7 +324,7 @@ export function contactButtons(lead, compact) {
 const ACTIVITY_TITLES = {
   'lead.create': 'Lead added', 'lead.update': 'Lead updated', 'visit.create': 'Visit recorded', 'visit.update': 'Visit updated',
   'followUp.create': 'Follow-up set', 'followUp.update': 'Follow-up updated', 'booking.create': 'Booking added',
-  'booking.update': 'Booking updated', whatsapp: 'WhatsApp opened', import: 'Imported from the old sheet'
+  'booking.update': 'Booking updated', whatsapp: 'WhatsApp opened', 'call.missed': 'Call not answered', import: 'Imported from the old sheet'
 };
 
 function records(lead) {
@@ -360,7 +430,7 @@ export function render(container, params) {
       h('div', null,
         h('h1', { class: 'wrap' }, lead.name),
         h('p', { class: 'row' }, statusBadge(lead.status), h('span', { class: 'muted' }, lead.id), lead.mobile ? h('span', null, fmtMobile(lead.mobile)) : null)),
-      h('div', { class: 'actions' }, contactButtons(lead),
+      h('div', { class: 'actions' }, contactButtons(lead), callResultButton(lead),
         h('button', { type: 'button', class: 'btn', onclick: () => leadForm(lead) }, icon('edit'), 'Edit lead'))),
     h('div', { class: 'toolbar' }, h('div', { class: 'field' }, h('label', { for: 'quick-status' }, 'Status'), statusSelect)),
     h('div', { class: 'lead-grid' },
@@ -369,6 +439,7 @@ export function render(container, params) {
           ['Email', lead.email], ['Requirement', lead.requirement], ['Budget', lead.budget], ['Location', lead.location],
           ['Source', lead.source], ['Interest', lead.interest], ['Assigned to', staffName(lead.assignedTo)],
           ['Enquiry date', lead.date && fmtDate(lead.date)], ['Next action', lead.nextAction],
+          ['Missed calls', missedText(lead)],
           ['Dead reason', lead.status === 'Dead' && lead.deadReason], ['Remark', lead.remark]
         ])),
         card('Booking', bookingButtons, bookingBody),

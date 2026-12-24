@@ -2,7 +2,7 @@
 import { h, icon, emptyState } from '../ui.js';
 import { state, staffName } from '../store.js';
 import { NO_NAME, fmtDate, fmtMobile } from '../format.js';
-import { contactButtons, changeStatus, leadForm, leadHref, markCalled } from './lead.js';
+import { contactButtons, callResultButton, leadForm, leadHref, missedText } from './lead.js';
 
 const PAGE = 100;
 // Kept while the app is open, so saving one row does not fold the list back up.
@@ -13,14 +13,15 @@ function row(lead, buttons) {
   return h('li', { class: 'entry row row-between' },
     h('div', { class: 'grow wrap' },
       h('a', { class: 'lead-link', href: leadHref(lead.id) }, fmtMobile(lead.mobile) || name || lead.id),
-      h('p', { class: 'muted small' }, [lead.mobile && name, lead.source, lead.requirement, staffName(lead.assignedTo), `added ${fmtDate(lead.date)}`].filter(Boolean).join(', '))),
+      h('p', { class: 'muted small' }, [lead.mobile && name, lead.source, lead.requirement, staffName(lead.assignedTo), `added ${fmtDate(lead.date)}`].filter(Boolean).join(', ')),
+      missedText(lead) ? h('p', { class: 'small' }, missedText(lead)) : null),
     h('div', { class: 'actions' }, contactButtons(lead), buttons));
 }
 
 export function render(container) {
-  // Oldest first, so nobody waits longest for a call.
+  // Numbers never tried come first, oldest first; then missed calls, longest ago first.
   const withStatus = (status) => state.leads.filter((l) => l.status === status)
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+    .sort((a, b) => String(a.lastMissedAt || '').localeCompare(String(b.lastMissedAt || '')) || String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
 
   function section(title, hint, status, none, buttons) {
     const leads = withStatus(status);
@@ -36,11 +37,9 @@ export function render(container) {
       h('button', { type: 'button', class: 'btn', onclick: () => leadForm() }, icon('plus'), 'Add lead')),
     h('div', { class: 'stack-lg' },
       state.leads.length ? null : emptyState('No numbers yet', 'Type mobile numbers in the Leads tab of the sheet, then press Refresh.'),
-      section('To call', 'Pressing Call moves the number to Called.', 'New', 'No numbers waiting for a call.', (lead) => [
-        h('button', { type: 'button', class: 'btn btn-quiet', onclick: () => markCalled(lead) }, icon('check'), 'Mark called')
-      ]),
+      section('To call', 'Pressing Call moves the number to Called. Busy or unreachable numbers come back here.', 'New', 'No numbers waiting for a call.', (lead) => callResultButton(lead)),
       section('Called: fill in details', 'Saving the details moves the customer on to WIP.', 'Called', 'Nobody is waiting for details.', (lead) => [
         h('button', { type: 'button', class: 'btn btn-primary', onclick: () => leadForm(lead, { status: 'WIP' }) }, icon('edit'), 'Fill details'),
-        h('button', { type: 'button', class: 'btn btn-quiet', onclick: () => changeStatus(lead, 'New') }, 'No answer')
+        callResultButton(lead)
       ])));
 }

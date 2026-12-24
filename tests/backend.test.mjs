@@ -48,8 +48,6 @@ test('token verification', () => {
   assert.equal(env.post('bootstrap', {}, '').error.code, 'UNAUTHENTICATED');
   env.state.tokeninfo = () => ({ code: 500, body: {} });
   assert.equal(env.post('bootstrap', {}, 'other').error.code, 'SERVER');
-  env.state.tokeninfo = () => ({ code: 200, body: claims({ email: 'stranger@example.com' }) });
-  assert.equal(env.post('bootstrap', {}, 'stranger').error.code, 'FORBIDDEN');
 });
 
 test('a verified token is cached under its hash, never longer than it lives', () => {
@@ -178,4 +176,35 @@ test('typed numbers wait while someone saves, and until the old sheet is importe
   assert.equal(env.post('bootstrap', {}).data.leads.length, 0);
   legacy.name = 'Other';
   assert.equal(env.post('bootstrap', {}).data.leads.length, 1);
+});
+
+test('any Google account may enter while the switch is on; blocked people stay out', () => {
+  const env = setUp();
+  const store = () => env.gas.Store.create(env.spreadsheet);
+  const staff = () => store().all('Staff').map((s) => [s.email, s.role, s.active]);
+  let n = 0;
+  const as = (email, action = 'bootstrap') => {
+    env.state.tokeninfo = () => ({ code: 200, body: claims({ email }) });
+    return env.post(action, {}, 'token-' + n++);
+  };
+  assert.equal(as('Friend@example.com').data.me.email, 'friend@example.com');
+  assert.equal(as('friend@example.com').ok, true);
+  assert.deepEqual(plain(staff().slice(1)), [['friend@example.com', 'staff', true]], 'added once, never as admin');
+  assert.equal(as('friend@example.com', 'activity.list').error.code, 'FORBIDDEN');
+
+  store().update('Staff', 'email', 'friend@example.com', { active: false });
+  assert.equal(as('friend@example.com').error.code, 'FORBIDDEN');
+  assert.equal(staff()[1][2], false);
+
+  store().update('Settings', 'key', 'anyGoogleAccount', { value: 'FALSE' });
+  assert.equal(as('stranger@example.com').error.code, 'FORBIDDEN');
+  assert.equal(staff().length, 2);
+  env.gas.setup();
+  assert.equal(as('stranger@example.com').error.code, 'FORBIDDEN', 'running setup again keeps the switch off');
+
+  store().update('Settings', 'key', 'anyGoogleAccount', { value: 'TRUE' });
+  env.state.locked = true;
+  assert.equal(as('stranger@example.com').error.code, 'BUSY');
+  env.state.locked = false;
+  assert.equal(as('stranger@example.com').ok, true);
 });

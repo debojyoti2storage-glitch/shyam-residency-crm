@@ -7,6 +7,6 @@
   },
   "scripts": {
     "test": "node --test",
-    "sync-core": "node scripts/sync-core.mjs"
+    "preview": "node tests/preview-server.mjs"
   }
 }

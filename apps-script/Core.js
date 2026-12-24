@@ -1,7 +1,6 @@
 /*
  * CRMCore: every business rule of the CRM, with no Google or browser globals.
- * The same file runs in Apps Script (V8), in Node tests (node:vm) and in the
- * browser demo (classic script, copied to docs/demo/core.js).
+ * The same file runs in Apps Script (V8) and in Node tests (node:vm).
  *
  * CRMCore.handle(store, ctx, action, payload) returns data or throws {code, message}.
  *   store: { all(tab), insert(tab, obj), update(tab, keyField, keyValue, obj) }
@@ -12,7 +11,8 @@ var CRMCore = (function () {
 
   var SCHEMA = {
     Leads: ['id', 'date', 'source', 'location', 'name', 'mobile', 'email', 'requirement', 'budget',
-      'assignedTo', 'status', 'deadReason', 'remark', 'interest', 'nextAction', 'createdAt', 'updatedAt'],
+      'assignedTo', 'status', 'deadReason', 'remark', 'interest', 'nextAction', 'createdAt', 'updatedAt',
+      'missedCalls', 'lastMissed', 'lastMissedAt'],
     Visits: ['id', 'leadId', 'date', 'visitType', 'attendees', 'flatShown', 'feedback', 'objection',
       'interest', 'createdBy', 'createdAt', 'updatedAt'],
     FollowUps: ['id', 'leadId', 'dueDate', 'remark', 'done', 'outcome', 'doneAt', 'createdBy',
@@ -26,7 +26,8 @@ var CRMCore = (function () {
   };
 
   var BOOLEAN_FIELDS = ['done', 'active'];
-  var STATUSES = ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'];
+  var STATUSES = ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Wait list', 'Dead'];
+  var MISSED_CALLS = ['Busy', 'Unreachable', 'No answer'];
   var BOOKING_STATUSES = ['Token received', 'Agreement done', 'Cancelled'];
   var ROLES = ['admin', 'staff'];
   var LIST_KEYS = ['sources', 'requirements', 'statuses', 'deadReasons', 'visitTypes', 'interestLevels'];
@@ -425,9 +426,9 @@ var CRMCore = (function () {
 
     var lead = pick('Leads', child.lead);
     if (visit.date && visit.date <= ctx.today) {
-      if (['New', 'Called', 'WIP', 'Site Visit Planned'].indexOf(lead.status) >= 0) lead.status = 'Site Visit Done';
+      if (['New', 'Called', 'WIP', 'Site Visit Planned', 'Wait list'].indexOf(lead.status) >= 0) lead.status = 'Site Visit Done';
     } else if (visit.date) {
-      if (['New', 'Called', 'WIP'].indexOf(lead.status) >= 0) lead.status = 'Site Visit Planned';
+      if (['New', 'Called', 'WIP', 'Wait list'].indexOf(lead.status) >= 0) lead.status = 'Site Visit Planned';
     }
     if (visit.interest) lead.interest = visit.interest;
     var moved = saveLeadIfChanged(store, ctx, child.lead, lead);
@@ -501,6 +502,24 @@ var CRMCore = (function () {
       activity: log(store, ctx, me, lead.id, 'whatsapp',
         named ? 'WhatsApp opened with template "' + template.name + '"' : 'WhatsApp opened')
     };
+  }
+
+  /* A call nobody picked up. The lead stays in the lists; a number waiting for details goes back to "To call". */
+  function callMissed(store, ctx, me, payload) {
+    var before = findLead(store, payload.leadId);
+    var result = text(payload.result);
+    if (MISSED_CALLS.indexOf(result) < 0) fail('VALIDATION', 'Choose what happened on the call.');
+    var lead = pick('Leads', before);
+    var count = (Number(before.missedCalls) || 0) + 1;
+    lead.missedCalls = String(count);
+    lead.lastMissed = result;
+    lead.lastMissedAt = ctx.now;
+    if (lead.status === 'Called') lead.status = 'New';
+    if (!lead.assignedTo) lead.assignedTo = me.email;
+    lead.updatedAt = stamp(ctx, before.updatedAt);
+    store.update('Leads', 'id', lead.id, lead);
+    log(store, ctx, me, lead.id, 'call.missed', result + ' (missed call ' + count + ')');
+    return { lead: lead };
   }
 
   function staffSave(store, ctx, me, payload) {
@@ -666,11 +685,32 @@ var CRMCore = (function () {
     'booking.save': bookingSave,
     'lead.history': leadHistory,
     'whatsapp.log': whatsappLog,
+    'call.missed': callMissed,
     'staff.save': staffSave,
     'template.save': templateSave,
     'settings.save': settingsSave,
     'activity.list': activityList
   };
+
+  /* ---------- open sign-in ---------- */
+
+  /*
+   * True when the Settings row anyGoogleAccount is TRUE and this email is not on the Staff tab.
+   * Someone listed with active = FALSE is blocked and never let back in this way.
+   */
+  function isNewcomer(store, email) {
+    var row = findBy(rows(store, 'Settings'), 'key', 'anyGoogleAccount');
+    return !!row && isTrue(row.value) && isEmail(lower(email)) &&
+      !rows(store, 'Staff').some(function (s) { return lower(s.email) === lower(email); });
+  }
+
+  function admitNewcomer(store, ctx) {
+    if (!isNewcomer(store, ctx.email)) return false;
+    var email = lower(ctx.email);
+    store.insert('Staff', pick('Staff', { email: email, name: email.split('@')[0], role: 'staff', active: true }));
+    log(store, ctx, { email: email }, '', 'staff.join', 'Signed in for the first time and was added to Staff (' + email + ')');
+    return true;
+  }
 
   function handle(store, ctx, action, payload) {
     var email = lower(ctx && ctx.email);
@@ -687,6 +727,8 @@ var CRMCore = (function () {
     handle: handle,
     hasTypedLeads: hasTypedLeads,
     adoptTypedLeads: adoptTypedLeads,
+    isNewcomer: isNewcomer,
+    admitNewcomer: admitNewcomer,
     SCHEMA: SCHEMA,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     DEFAULT_TEMPLATES: DEFAULT_TEMPLATES,

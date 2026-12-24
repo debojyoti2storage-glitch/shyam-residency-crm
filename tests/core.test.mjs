@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadCore, plain, read } from './fakes.mjs';
-import { seed } from '../docs/demo/seed.js';
-import { buildDemoCore } from '../scripts/sync-core.mjs';
+import { loadCore, plain } from './fakes.mjs';
+import { seed } from './seed.js';
+import { MISSED_CALLS, STATUSES } from '../docs/js/format.js';
 
 const Core = loadCore();
 const TODAY = '2026-03-10';
@@ -45,10 +45,6 @@ const mine = (store, email, status) =>
   store.db.Leads.find((l) => l.assignedTo === email && (!status || l.status === status));
 const newLead = (over = {}) => ({ name: 'Test Buyer', mobile: '9000000055', ...over });
 
-test('docs/demo/core.js is in step with Core.js', () => {
-  assert.equal(read('docs/demo/core.js').replace(/\r\n/g, '\n'), buildDemoCore(read('apps-script/Core.js')));
-});
-
 test('seed: schema, statuses and templates match Core', () => {
   const data = seed(TODAY);
   assert.deepEqual(Object.keys(data).sort(), Object.keys(plain(Core.SCHEMA)).sort());
@@ -56,7 +52,7 @@ test('seed: schema, statuses and templates match Core', () => {
     for (const row of rows) assert.deepEqual(Object.keys(row).sort(), plain(Core.SCHEMA[tab]).sort(), tab);
   }
   assert.equal(data.Leads.length, 24);
-  assert.equal(new Set(data.Leads.map((l) => l.status)).size, 7);
+  assert.equal(new Set(data.Leads.map((l) => l.status)).size, 8);
   assert.ok(data.Leads.every((l) => /^90000000\d\d$/.test(l.mobile)));
   assert.deepEqual(data.Templates, plain(Core.DEFAULT_TEMPLATES).map(({ id, name, body, active }) => ({ id, name, body, active })));
   for (const s of data.Settings) assert.deepEqual(JSON.parse(s.value), plain(Core.DEFAULT_SETTINGS[s.key]));
@@ -94,7 +90,7 @@ test('bootstrap: everyone sees all leads; colleagues\' mobiles and inactive temp
   assert.equal(data.templates.length, 4);
   assert.equal(all.templates.length, 5);
   assert.equal(data.today, TODAY);
-  assert.equal(data.lists.statuses.length, 7);
+  assert.equal(data.lists.statuses.length, 8);
 });
 
 test('staff work on each other\'s leads; missing and blank IDs are refused', () => {
@@ -257,6 +253,7 @@ test('visit status transitions', () => {
     ['New', '2026-03-10', 'Site Visit Done'], ['Called', '2026-03-10', 'Site Visit Done'], ['Called', '2026-03-11', 'Site Visit Planned'], ['WIP', '2026-03-01', 'Site Visit Done'],
     ['Site Visit Planned', '2026-03-10', 'Site Visit Done'], ['New', '2026-03-11', 'Site Visit Planned'],
     ['WIP', '2026-04-01', 'Site Visit Planned'], ['Site Visit Done', '2026-04-01', 'Site Visit Done'],
+    ['Wait list', '2026-03-10', 'Site Visit Done'], ['Wait list', '2026-04-01', 'Site Visit Planned'],
     ['Booked', '2026-03-01', 'Booked'], ['Dead', '2026-04-01', 'Dead']
   ];
   for (const [from, date, to] of cases) {
@@ -369,4 +366,27 @@ test('IDs continue from the highest existing number', () => {
   assert.equal(call(store, ADMIN, 'visit.save', { visit: { leadId: 'SRP-002' } }).visit.id, 'V-0041');
   const empty = memoryStore({ ...seed(TODAY), Leads: [], Visits: [], FollowUps: [], Bookings: [], Activity: [] });
   assert.equal(call(empty, ADMIN, 'lead.save', { lead: newLead() }).lead.id, 'SRP-001');
+});
+
+test('missed calls are counted and the lead stays in the lists', () => {
+  const store = memoryStore();
+  const row = store.db.Leads.find((l) => l.status === 'New' && !l.assignedTo && !l.missedCalls);
+  const miss = (result, email = S1) => call(store, email, 'call.missed', { leadId: row.id, result }).lead;
+  row.status = 'Called';
+  const first = miss('Busy');
+  assert.deepEqual([first.status, first.missedCalls, first.lastMissed, first.assignedTo], ['New', '1', 'Busy', S1]);
+  assert.ok(first.lastMissedAt && first.updatedAt === lead(store, row.id).updatedAt);
+  MISSED_CALLS.forEach((result) => miss(result, S2));
+  assert.deepEqual([row.missedCalls, row.lastMissed, row.assignedTo], ['4', 'No answer', S1]);
+  assert.match(store.db.Activity.at(-1).detail, /No answer \(missed call 4\)/);
+  row.status = 'Wait list';
+  assert.equal(miss('Unreachable').status, 'Wait list', 'other statuses do not change');
+  assert.equal(error(() => miss('Eaten')).code, 'VALIDATION');
+  /* The counters cannot be typed in through lead.save. */
+  const saved = call(store, S1, 'lead.save', { lead: { id: row.id, updatedAt: row.updatedAt, missedCalls: '0', remark: 'x' } }).lead;
+  assert.equal(saved.missedCalls, '5');
+});
+
+test('the screens and Core agree on the statuses', () => {
+  assert.deepEqual(STATUSES, plain(Core.DEFAULT_SETTINGS.statuses));
 });

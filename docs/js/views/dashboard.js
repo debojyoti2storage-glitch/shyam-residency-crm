@@ -1,4 +1,4 @@
-import { h, emptyState } from '../ui.js';
+import { h, icon, emptyState } from '../ui.js';
 import { state, staffName, leadById } from '../store.js';
 import { STATUSES, NONE, statusKey, isOpenStatus, isTrue, bucketFollowUps, countBy, addDays } from '../format.js';
 import { leadForm } from './lead.js';
@@ -56,7 +56,9 @@ export function render(container) {
 
   container.append(
     h('div', { class: 'page-head' }, h('h1', null, 'Dashboard'),
-      h('button', { type: 'button', class: 'btn btn-primary', onclick: () => leadForm() }, 'Add lead')),
+      h('div', { class: 'actions' },
+        h('a', { class: 'btn', href: '#/broadcast' }, icon('broadcast'), 'Broadcast'),
+        h('button', { type: 'button', class: 'btn btn-primary', onclick: () => leadForm() }, 'Add lead'))),
     h('div', { class: 'stack-lg' },
       h('div', { class: 'counts' },
         count(due.overdue.length, 'Overdue follow-ups', '#/today', true),
@@ -66,7 +68,7 @@ export function render(container) {
         count(n('New'), 'To call', '#/calls'),
         count(n('Called'), 'Called, details to fill', '#/calls'),
         count(n('Booked'), 'Booked', link({ status: 'Booked' })),
-        count(leads.length, 'All leads', '#/leads')),
+        count(n('Wait list'), 'Wait list', '#/waitlist')),
       leads.length ? h('div', { class: 'panels' },
         h('section', { class: 'card' }, h('h2', null, 'Status funnel'),
           h('ul', { class: 'bars' }, STATUSES.map((s) => barRow(s, n(s), maxStatus, link({ status: s }),

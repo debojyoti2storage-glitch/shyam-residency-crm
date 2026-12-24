@@ -83,7 +83,9 @@ In the sheet: **CRM > Set client ID**, paste the Client ID, click **OK**.
 
 ### Is "Anyone" safe?
 
-"Anyone" means anyone can *knock on the door*, not that they can read your data. Every request must carry a Google sign-in proof. The script checks with Google that the proof is genuine, was issued for **your** client ID and is not expired, and then that the email is an **active** person on the Staff tab. Everyone else gets an error and no data. Everyone on the Staff tab sees and edits all leads. "Anyone" is needed because the website is on GitHub, not on Google.
+"Anyone" means anyone can *knock on the door*, not that they can read your data. Every request must carry a Google sign-in proof. The script checks with Google that the proof is genuine, was issued for **your** client ID and is not expired, and then that the email is an **active** person on the Staff tab.
+
+**Important:** setup starts with the login open to every Google account (see "Who can log in" below). While it is open, anyone who finds your site can sign in and read or change every lead. Close it before you keep real customer details in the sheet. Everyone on the Staff tab sees and edits all leads. "Anyone" is needed because the website is on GitHub, not on Google.
 
 What this depends on: your staff protecting their Google accounts (turn on 2-Step Verification), the sheet staying unshared, and you deactivating people who leave.
 
@@ -112,11 +114,20 @@ Without an admin, do all of this in the sheet instead: add people on the **Staff
 
 With an admin, when someone leaves: **Admin > Staff > Deactivate**, then reassign their leads. The last active admin cannot be removed from inside the CRM.
 
+## Who can log in
+
+On the **Settings** tab, the row `anyGoogleAccount` decides:
+
+- `TRUE` (the starting value): anyone with a Google account can log in. Each new person is added to the **Staff** tab by their first login.
+- `FALSE`: only people already on the **Staff** tab with `active` = `TRUE` can log in.
+
+To block one person, set their `active` to `FALSE`. Do not delete their row while the login is open, or they can join again.
+
 ## Adding numbers in the sheet
 
 1. Open the **Leads** tab and type or paste numbers in the `mobile` column, one per row, below the last row. Name, source and other columns are optional. **Leave `id`, `createdAt` and `updatedAt` empty.**
 2. The next time anyone opens the CRM or presses Refresh, each number gets an ID and appears under **Calls > To call**.
-3. Pressing **Call** (or **Mark called**) moves it to **Called: fill in details**. **No answer** puts it back.
+3. Pressing **Call** moves it to **Called: fill in details**. **Call result > Busy, Unreachable or No answer** puts it back under **To call** and counts the missed call. **Not now** moves the person to the **Wait list**.
 4. **Fill details** saves the customer's details and moves the lead on to WIP.
 
 ## After a code change: publish a new version
@@ -134,7 +145,7 @@ This keeps the same `/exec` address. Do **not** use "New deployment" for updates
 
 | What you see | What to do |
 |---|---|
-| The site shows demo data | `API_URL` in `config.js` is empty, or the address has `?demo=1`. After editing, wait a few minutes and press Ctrl+F5. |
+| The login page says it is not connected yet | `API_URL` or `CLIENT_ID` in `config.js` is empty. After editing, wait a few minutes and press Ctrl+F5. |
 | "Google sign-in could not load" | Check the internet connection; turn off ad or script blockers for the site; try Chrome or Edge. |
 | Sign-in window says the origin is not allowed, or is blank | Check **Authorized JavaScript origins** (step 5.6): exactly `https://YOUR-NAME.github.io`. Wait and retry. |
 | "Sign-in is not set up yet" | Do step 6 (Set client ID). |

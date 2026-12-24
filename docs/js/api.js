@@ -1,6 +1,6 @@
-// One entry point for data: call(action, payload). Real mode talks to Apps Script; demo mode runs CRMCore locally.
-import { CONFIG, demoMode } from './config.js';
-import { getToken, currentDemoEmail, invalidate } from './auth.js';
+// One entry point for data: call(action, payload) talks to the Apps Script web app.
+import { CONFIG } from './config.js';
+import { getToken, invalidate } from './auth.js';
 
 export class ApiError extends Error {
   constructor(code, message) {
@@ -10,19 +10,10 @@ export class ApiError extends Error {
   }
 }
 
-export const isDemo = demoMode();
-
 const TIMEOUT_MS = 30000;
-const DEMO_KEY = 'srp-demo-db';
 const READS = new Set(['bootstrap', 'lead.history', 'activity.list']);
 
 export async function call(action, payload = {}) {
-  return isDemo ? demoCall(action, payload) : liveCall(action, payload);
-}
-
-/* ---------- live ---------- */
-
-async function liveCall(action, payload) {
   const idToken = getToken();
   if (!idToken) {
     invalidate();
@@ -69,81 +60,4 @@ async function liveCall(action, payload) {
     throw new ApiError(code, reply.error.message || 'Something went wrong on the server.');
   }
   throw new ApiError('SERVER', 'The server sent an unexpected reply.' + unsure);
-}
-
-/* ---------- demo ---------- */
-
-let demoReady = null;
-let tables = null;
-
-function loadCore() {
-  if (globalThis.CRMCore) return Promise.resolve(globalThis.CRMCore);
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = new URL('../demo/core.js', import.meta.url).href;
-    const fail = () => { script.remove(); reject(new ApiError('NETWORK', 'Could not load the demo data. Reload the page.')); };
-    script.onload = () => (globalThis.CRMCore ? resolve(globalThis.CRMCore) : fail());
-    script.onerror = fail;
-    document.head.appendChild(script);
-  });
-}
-
-function todayIST(date) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
-}
-
-function readSaved() {
-  try {
-    return JSON.parse(sessionStorage.getItem(DEMO_KEY));
-  } catch {
-    return null;
-  }
-}
-
-function persist() {
-  try {
-    sessionStorage.setItem(DEMO_KEY, JSON.stringify(tables));
-  } catch { /* storage blocked or full: the demo keeps working in memory */ }
-}
-
-async function initDemo() {
-  const core = await loadCore();
-  tables = readSaved();
-  if (!tables) {
-    const { seed } = await import(new URL('../demo/seed.js', import.meta.url).href);
-    tables = seed(todayIST(new Date()));
-    persist();
-  }
-  return core;
-}
-
-const copy = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
-
-const memoryStore = {
-  all: (tab) => copy(tables[tab] || []),
-  insert(tab, obj) {
-    (tables[tab] ||= []).push(copy(obj));
-    return obj;
-  },
-  update(tab, keyField, keyValue, obj) {
-    const row = (tables[tab] || []).find((r) => r[keyField] === keyValue);
-    if (row) Object.assign(row, copy(obj));
-    return row ? copy(row) : null;
-  },
-};
-
-async function demoCall(action, payload) {
-  demoReady ||= initDemo().catch((err) => { demoReady = null; throw err; });
-  const core = await demoReady;
-  const before = JSON.stringify(tables);
-  const now = new Date();
-  const ctx = { email: currentDemoEmail(), now: now.toISOString(), today: todayIST(now) };
-  try {
-    const data = core.handle(memoryStore, ctx, action, copy(payload));
-    if (!READS.has(action)) persist();
-    return copy(data);
-  } catch (err) {
-    tables = JSON.parse(before);
-    throw new ApiError(err.code || 'SERVER', err.code ? err.message : 'Something went wrong in the demo.');
-  }
 }

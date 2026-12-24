@@ -1,11 +1,12 @@
 // Shell: sign-in gate, hash router, navigation, theme and load states.
 import { h, clear, icon, toast, openDialog, emptyState } from './ui.js';
 import { state, load, reset, subscribe } from './store.js';
-import { isDemo } from './api.js';
 import * as auth from './auth.js';
 import { CONFIG } from './config.js';
 import * as dashboard from './views/dashboard.js';
 import * as calls from './views/calls.js';
+import * as waitlist from './views/waitlist.js';
+import * as broadcast from './views/broadcast.js';
 import * as today from './views/today.js';
 import * as leads from './views/leads.js';
 import * as pipeline from './views/pipeline.js';
@@ -18,6 +19,8 @@ import * as admin from './views/admin.js';
 const ROUTES = {
   '': { view: dashboard, title: 'Dashboard', icon: 'home' },
   calls: { view: calls, title: 'Calls', icon: 'phone' },
+  waitlist: { view: waitlist, title: 'Wait list', icon: 'clock' },
+  broadcast: { view: broadcast, title: 'Broadcast', icon: 'broadcast' },
   today: { view: today, title: 'Today', icon: 'today' },
   leads: { view: leads, title: 'Leads', icon: 'leads' },
   pipeline: { view: pipeline, title: 'Pipeline', icon: 'pipeline' },
@@ -26,13 +29,11 @@ const ROUTES = {
   bookings: { view: bookings, title: 'Bookings', icon: 'bookings' },
   admin: { view: admin, title: 'Admin', icon: 'admin', adminOnly: true }
 };
-const SIDEBAR = ['', 'calls', 'today', 'leads', 'pipeline', 'visits', 'bookings', 'admin'];
+const SIDEBAR = ['', 'calls', 'today', 'leads', 'pipeline', 'waitlist', 'visits', 'bookings', 'broadcast', 'admin'];
 const BOTTOM = ['calls', 'today', 'leads', 'pipeline'];
-const DEMO_USERS = ['admin@example.com', 'staff1@example.com', 'staff2@example.com'];
 const PROJECT = CONFIG.PROJECT_NAME || 'Sales CRM';
 
 const root = document.getElementById('app');
-const demoNames = new Map();
 
 let main = null;
 let cleanup = null;
@@ -45,7 +46,7 @@ let overlayCleanup = null;
 let lastRoute = '';
 
 const isAdmin = () => !!state.me && state.me.role === 'admin';
-const signedIn = () => isDemo || !!auth.getToken();
+const signedIn = () => !!auth.getToken();
 
 /* ---------- theme ---------- */
 
@@ -111,20 +112,6 @@ function openMore() {
   });
 }
 
-function demoBanner() {
-  for (const s of state.staff) demoNames.set(String(s.email).toLowerCase(), s.name);
-  const current = auth.currentDemoEmail();
-  const users = DEMO_USERS.includes(current) ? DEMO_USERS : [...DEMO_USERS, current];
-  const select = h('select', { id: 'demo-user', value: current }, users.map((email) =>
-    h('option', { value: email }, demoNames.has(email) ? `${demoNames.get(email)} (${email.split('@')[0]})` : email.split('@')[0])));
-  select.addEventListener('change', () => auth.setDemoUser(select.value));
-  return h('div', { class: 'demo-banner' },
-    h('strong', null, 'Demo mode'),
-    h('span', { class: 'demo-note' }, 'Invented data, kept only in this browser tab.'),
-    h('label', { for: 'demo-user' }, 'View as'),
-    select);
-}
-
 function buildShell() {
   main = h('main', { id: 'main', tabindex: '-1' });
   refreshButton = h('button', { type: 'button', class: 'btn btn-quiet btn-icon', 'aria-label': 'Refresh data', title: 'Refresh data', onclick: refreshData }, icon('refresh'));
@@ -134,12 +121,11 @@ function buildShell() {
     h('div', { class: 'shell' },
       h('nav', { class: 'sidebar', 'aria-label': 'Main' }, h('p', { class: 'brand' }, PROJECT), navKeys().map(navLink)),
       h('div', { class: 'main-col' },
-        isDemo ? demoBanner() : null,
         h('header', { class: 'topbar' },
           h('span', { class: 'who' }, `${state.me.name || state.me.email}, ${isAdmin() ? 'admin' : 'staff'}`),
           refreshButton,
           themeButton(),
-          isDemo ? null : h('button', { type: 'button', class: 'btn btn-quiet btn-icon', 'aria-label': 'Sign out', title: 'Sign out', onclick: () => auth.signOut() }, icon('signout'))),
+          h('button', { type: 'button', class: 'btn btn-quiet btn-icon', 'aria-label': 'Sign out', title: 'Sign out', onclick: () => auth.signOut() }, icon('signout'))),
         main)),
     h('nav', { class: 'bottom-nav', 'aria-label': 'Main' }, BOTTOM.map(navLink),
       h('button', { type: 'button', dataset: { route: 'more' }, onclick: openMore }, icon('more'), h('span', null, 'More'))));
@@ -234,14 +220,12 @@ function showSignIn(error) {
 }
 
 function showLoadError(err) {
-  const forbidden = err.code === 'FORBIDDEN';
   fullPage(
-    h('h1', null, forbidden ? 'No access' : 'Could not load the CRM'),
+    h('h1', null, 'Could not load the CRM'),
     h('p', { role: 'alert' }, err.message || 'Something went wrong.'),
     h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'btn btn-primary', onclick: start }, 'Try again'),
-      !isDemo ? h('button', { type: 'button', class: 'btn', onclick: () => auth.signOut() }, 'Use another account') : null,
-      isDemo && forbidden ? h('button', { type: 'button', class: 'btn', onclick: () => auth.setDemoUser(DEMO_USERS[0]) }, 'View as admin') : null));
+      h('button', { type: 'button', class: 'btn', onclick: () => auth.signOut() }, 'Use another account')));
 }
 
 async function start() {
@@ -259,8 +243,7 @@ async function start() {
     if (mine !== loadToken) return;
     loading = false;
     console.error(err);
-    // The demo has no sign-in to go back to, so it uses the plain error page.
-    if (!isDemo && (err.code === 'UNAUTHENTICATED' || err.code === 'FORBIDDEN')) showSignIn(err);
+    if (err.code === 'UNAUTHENTICATED' || err.code === 'FORBIDDEN') showSignIn(err);
     else showLoadError(err);
   }
 }
@@ -334,10 +317,7 @@ function dropData() {
 }
 
 function onAuthChange({ reason, email }) {
-  if (reason === 'demo') {
-    dropData();
-    start();
-  } else if (reason === 'expired') {
+  if (reason === 'expired') {
     if (state.me) showAuthOverlay();
     else if (!loading) showSignIn();
   } else if (reason === 'signin') {
@@ -369,7 +349,7 @@ window.addEventListener('hashchange', () => {
 
 async function boot() {
   auth.onChange(onAuthChange);
-  if (!isDemo) await auth.init();
+  await auth.init();
   if (loading || state.me) return;
   if (signedIn()) start();
   else showSignIn();

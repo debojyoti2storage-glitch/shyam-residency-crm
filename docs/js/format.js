@@ -6,10 +6,13 @@ const DAY_MS = 86400000;
 
 /** Name given to numbers typed into the sheet without one. */
 export const NO_NAME = 'No name';
-export const STATUSES = ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'];
-const STATUS_KEYS = { New: 'new', Called: 'called', WIP: 'wip', 'Site Visit Planned': 'planned', 'Site Visit Done': 'done', Booked: 'booked', Dead: 'dead' };
+export const STATUSES = ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Wait list', 'Dead'];
+/** Results of a call nobody picked up. */
+export const MISSED_CALLS = ['Busy', 'Unreachable', 'No answer'];
+const STATUS_KEYS = { New: 'new', Called: 'called', WIP: 'wip', 'Site Visit Planned': 'planned', 'Site Visit Done': 'done', Booked: 'booked', 'Wait list': 'waiting', Dead: 'dead' };
 export const statusKey = (status) => STATUS_KEYS[status] || 'new';
-export const isOpenStatus = (status) => status !== 'Booked' && status !== 'Dead';
+/** Leads being worked on now. */
+export const isOpenStatus = (status) => !['Booked', 'Wait list', 'Dead'].includes(status);
 
 function parts(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));

@@ -6,29 +6,19 @@ Static website on GitHub Pages (`docs/`) -> Google Apps Script web app (`apps-sc
 
 To install it for real use, follow [SETUP.md](SETUP.md).
 
-## Demo mode
+## Trying it on your PC
 
-While `API_URL` in `docs/js/config.js` is empty, or when the address has `?demo=1`, the site runs on invented data in your browser tab. Nothing is sent to a server and nothing reaches a real sheet.
-
-To try it locally, serve `docs/` with any static web server (opening `index.html` as a file will not work), for example:
-
-```
-python -m http.server 8000 --directory docs
-```
-
-then open <http://localhost:8000/>.
+`npm run preview`, then open <http://localhost:8413>. It uses made-up test records on your PC only; the published site contains none.
 
 ## Structure
 
 | Path | What it is |
 |---|---|
 | `docs/` | The website: screens in `js/views/`, API, sign-in and WhatsApp in `js/` |
-| `docs/demo/` | Invented demo data and a generated copy of the business rules |
 | `apps-script/` | Server code that lives inside the Google Sheet. `Core.js` holds the rules |
 | `tests/` | Automated tests |
 | `design/CONTRACT.md` | Design and interfaces |
 
-After editing `apps-script/Core.js`, run `npm run sync-core`.
 
 ## Tests
 

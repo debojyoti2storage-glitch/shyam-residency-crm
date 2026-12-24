@@ -1,22 +1,20 @@
 // Google Identity Services sign-in. The ID token lives in memory only (never in storage).
-import { CONFIG, demoMode } from './config.js';
+import { CONFIG } from './config.js';
 
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
-const DEMO_USER_KEY = 'srp-demo-user';
 const WARN_BEFORE_MS = 5 * 60 * 1000;
 const GIS_WAIT_MS = 10000;
 
 let token = null;
 let expiresAt = 0;
 let email = '';
-let demoEmail = '';
 let gisPromise = null;
 let initialised = false;
 let warnTimer = null;
 let expiryTimer = null;
 const listeners = new Set();
 
-/** fn({signedIn, email, reason}) with reason: 'signin' | 'signout' | 'expiring' | 'expired' | 'demo'. Returns unsubscribe. */
+/** fn({signedIn, email, reason}) with reason: 'signin' | 'signout' | 'expiring' | 'expired'. Returns unsubscribe. */
 export function onChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -90,17 +88,16 @@ function reprompt() {
 }
 
 export function getToken() {
-  if (demoMode()) return 'demo';
   return token && Date.now() < expiresAt ? token : null;
 }
 
 export function currentEmail() {
-  return demoMode() ? currentDemoEmail() : email;
+  return email;
 }
 
 /** Drop a token the server rejected. Passing the rejected token avoids discarding a newer one. */
 export function invalidate(rejected) {
-  if (demoMode() || !token || (rejected && rejected !== token)) return;
+  if (!token || (rejected && rejected !== token)) return;
   clearToken();
   emit('expired');
   reprompt();
@@ -111,19 +108,6 @@ export function signOut() {
   email = '';
   try { globalThis.google?.accounts.id.disableAutoSelect(); } catch { /* library not loaded */ }
   emit('signout');
-}
-
-export function currentDemoEmail() {
-  if (!demoEmail) {
-    try { demoEmail = sessionStorage.getItem(DEMO_USER_KEY) || ''; } catch { /* storage blocked */ }
-  }
-  return demoEmail || 'admin@example.com';
-}
-
-export function setDemoUser(value) {
-  demoEmail = value;
-  try { sessionStorage.setItem(DEMO_USER_KEY, value); } catch { /* storage blocked */ }
-  emit('demo');
 }
 
 /* ---------- Google library ---------- */
@@ -172,7 +156,6 @@ async function setup() {
 
 /** Prepare sign-in. Never rejects: renderButton() shows any problem to the user. */
 export async function init() {
-  if (demoMode()) return;
   try {
     await setup();
     if (!getToken()) reprompt();
@@ -180,7 +163,6 @@ export async function init() {
 }
 
 export async function renderButton(el) {
-  if (demoMode()) return;
   const note = (text) => {
     const p = document.createElement('p');
     p.className = 'muted';

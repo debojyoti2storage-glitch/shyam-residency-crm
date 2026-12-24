@@ -88,6 +88,15 @@ function record(lead, templateId) {
   });
 }
 
+/** Opens the chat and logs it. Call directly from a click. False when the browser blocked the tab. */
+export function openChat(lead, text, templateId) {
+  if (!openTab(waUrl(lead.mobile, text))) return false;
+  record(lead, templateId);
+  return true;
+}
+
+export const activeTemplates = () => (state.templates || []).filter((t) => String(t.active).toLowerCase() !== 'false');
+
 export function openWhatsApp(lead) {
   const reason = waDisabledReason(lead);
   if (reason) {
@@ -99,7 +108,7 @@ export function openWhatsApp(lead) {
     return;
   }
 
-  const templates = (state.templates || []).filter((t) => String(t.active).toLowerCase() !== 'false');
+  const templates = activeTemplates();
   const vars = templateVars(lead);
   const select = h('select', { id: 'wa-template' },
     templates.map((t) => h('option', { value: t.id }, t.name)),
@@ -141,7 +150,7 @@ export function openWhatsApp(lead) {
         onClick: () => {
           if (!check()) { text.focus(); return false; }
           const url = waUrl(lead.mobile, text.value);
-          if (!openTab(url)) {
+          if (!openChat(lead, text.value, select.value)) {
             fallback.replaceChildren(
               'Your browser blocked the new tab. ',
               h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open WhatsApp with this link'),
@@ -149,7 +158,6 @@ export function openWhatsApp(lead) {
             fallback.hidden = false;
             return false;
           }
-          record(lead, select.value);
           return true;
         },
       },
