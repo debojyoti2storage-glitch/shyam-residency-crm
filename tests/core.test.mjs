@@ -56,7 +56,7 @@ test('seed: schema, statuses and templates match Core', () => {
     for (const row of rows) assert.deepEqual(Object.keys(row).sort(), plain(Core.SCHEMA[tab]).sort(), tab);
   }
   assert.equal(data.Leads.length, 24);
-  assert.equal(new Set(data.Leads.map((l) => l.status)).size, 6);
+  assert.equal(new Set(data.Leads.map((l) => l.status)).size, 7);
   assert.ok(data.Leads.every((l) => /^90000000\d\d$/.test(l.mobile)));
   assert.deepEqual(data.Templates, plain(Core.DEFAULT_TEMPLATES).map(({ id, name, body, active }) => ({ id, name, body, active })));
   for (const s of data.Settings) assert.deepEqual(JSON.parse(s.value), plain(Core.DEFAULT_SETTINGS[s.key]));
@@ -81,49 +81,35 @@ test('unknown actions, including prototype names, are refused', () => {
   }
 });
 
-test('bootstrap: staff see only their own leads, child rows, staff row and active templates', () => {
+test('bootstrap: everyone sees all leads; colleagues\' mobiles and inactive templates stay with admins', () => {
   const store = memoryStore();
   store.db.Templates[0].active = false;
+  store.db.Leads.push({ ...store.db.Leads[0], id: '', name: 'half typed' });
   const data = call(store, S1, 'bootstrap', {});
-  assert.ok(data.leads.length > 0);
-  assert.ok(data.leads.every((l) => l.assignedTo === S1));
-  const ids = new Set(data.leads.map((l) => l.id));
-  for (const key of ['visits', 'followUps', 'bookings']) {
-    assert.ok(data[key].every((r) => ids.has(r.leadId)), key);
-  }
-  assert.deepEqual(data.staff.map((s) => s.email), [S1]);
-  assert.equal(data.templates.length, 4);
-  assert.equal(data.today, TODAY);
-  assert.equal(data.lists.statuses.length, 6);
   const all = call(store, ADMIN, 'bootstrap', {});
-  assert.equal(all.leads.length, 24);
-  assert.equal(all.staff.length, 3);
+  for (const key of ['leads', 'visits', 'followUps', 'bookings']) assert.deepEqual(data[key], all[key], key);
+  assert.equal(data.leads.length, 24, 'a row without an ID is not sent');
+  assert.deepEqual(data.staff.map((s) => [s.email, !!s.mobile]), [[ADMIN, false], [S1, true], [S2, false]]);
+  assert.ok(all.staff.every((s) => s.mobile));
+  assert.equal(data.templates.length, 4);
   assert.equal(all.templates.length, 5);
+  assert.equal(data.today, TODAY);
+  assert.equal(data.lists.statuses.length, 7);
 });
 
-test('staff cannot read, edit or infer another person\'s lead through any action', () => {
+test('staff work on each other\'s leads; missing and blank IDs are refused', () => {
   const store = memoryStore();
-  const other = mine(store, S2);
-  const rowOf = (tab) => store.db[tab].find((r) => lead(store, r.leadId).assignedTo === S2);
-  const own = mine(store, S1);
-  const before = structuredClone(store.db);
-  const attempts = (leadId, visitId, followUpId, bookingId) => [
-    () => call(store, S1, 'lead.save', { lead: { id: leadId, updatedAt: other.updatedAt, remark: 'x' } }),
-    () => call(store, S1, 'lead.save', { lead: { id: leadId, updatedAt: 'stale', assignedTo: S1 } }),
-    () => call(store, S1, 'lead.history', { leadId }),
-    () => call(store, S1, 'whatsapp.log', { leadId, templateId: 'T-0001' }),
-    () => call(store, S1, 'visit.save', { visit: { leadId, date: TODAY } }),
-    () => call(store, S1, 'followUp.save', { followUp: { leadId, dueDate: TODAY } }),
-    () => call(store, S1, 'booking.save', { booking: { leadId } }),
-    () => call(store, S1, 'visit.save', { visit: { id: visitId, feedback: 'x', leadId: own.id } }),
-    () => call(store, S1, 'followUp.save', { followUp: { id: followUpId, done: true } }),
-    () => call(store, S1, 'booking.save', { booking: { id: bookingId, status: 'Cancelled' } })
-  ];
-  const real = attempts(other.id, rowOf('Visits').id, rowOf('FollowUps').id, rowOf('Bookings').id).map(error);
-  const ghost = attempts('SRP-999', 'V-9999', 'F-9999', 'B-9999').map(error);
-  assert.ok(real.every((e) => e.code === 'NOT_FOUND'));
-  assert.deepEqual(real, ghost, 'an existing lead must look exactly like a missing one');
-  assert.deepEqual(store.db, before);
+  const other = mine(store, S2, 'WIP');
+  const saved = call(store, S1, 'lead.save', { lead: { id: other.id, updatedAt: other.updatedAt, remark: 'x' } }).lead;
+  assert.equal(saved.remark, 'x');
+  assert.equal(saved.assignedTo, S2, 'editing does not take the lead over');
+  assert.ok(call(store, S1, 'visit.save', { visit: { leadId: other.id, date: TODAY } }).visit.id);
+  assert.ok(call(store, S1, 'lead.history', { leadId: other.id }).activity.length);
+  store.db.Leads.push({ ...other, id: '' });
+  for (const leadId of ['SRP-999', '', undefined]) {
+    assert.equal(error(() => call(store, S1, 'lead.history', { leadId })).code, 'NOT_FOUND');
+    assert.equal(error(() => call(store, S1, 'visit.save', { visit: { leadId, date: TODAY } })).code, 'NOT_FOUND');
+  }
 });
 
 test('admin actions are closed to staff', () => {
@@ -136,10 +122,10 @@ test('admin actions are closed to staff', () => {
   ]) assert.equal(error(() => call(store, S1, action, payload)).code, 'FORBIDDEN', action);
 });
 
-test('create: protected fields are ignored and staff leads are their own', () => {
+test('create: protected fields are ignored and the creator is the default owner', () => {
   const store = memoryStore();
   const { lead: saved } = call(store, S1, 'lead.save', {
-    lead: newLead({ assignedTo: S2, createdAt: '1999', updatedAt: '1999', createdBy: S2, activity: [], extra: 1 })
+    lead: newLead({ createdAt: '1999', updatedAt: '1999', createdBy: S2, activity: [], extra: 1 })
   });
   assert.equal(saved.id, 'SRP-025');
   assert.equal(saved.assignedTo, S1);
@@ -221,36 +207,39 @@ test('an old row with an odd mobile can still be edited', () => {
   assert.equal(saved.mobile, 'ask reception');
 });
 
-test('DUPLICATE is checked across everyone and leaks nothing to staff', () => {
+test('DUPLICATE is checked across everyone and names the lead', () => {
   const store = memoryStore();
   const other = mine(store, S2);
-  const attempt = (email, extra) => () =>
-    call(store, email, 'lead.save', { lead: newLead({ mobile: '+91 ' + other.mobile }), ...extra });
-  const forStaff = error(attempt(S1));
+  const forStaff = error(() => call(store, S1, 'lead.save', { lead: newLead({ mobile: '+91 ' + other.mobile }) }));
   assert.equal(forStaff.code, 'DUPLICATE');
-  for (const secret of [other.id, other.name, other.assignedTo, 'Priya']) {
-    assert.ok(!forStaff.message.includes(secret), secret);
-  }
-  assert.ok(error(attempt(ADMIN)).message.includes(other.id));
+  assert.ok(forStaff.message.includes(other.id));
   assert.ok(call(store, S1, 'lead.save', { lead: newLead({ mobile: other.mobile }), allowDuplicate: true }).lead);
   /* Saving a lead with its own number is not a duplicate. */
   const own = mine(store, S1);
   assert.ok(call(store, S1, 'lead.save', { lead: { id: own.id, updatedAt: own.updatedAt, mobile: own.mobile } }));
 });
 
-test('only admins reassign, and only to active staff', () => {
+test('anyone can reassign, but only to active staff', () => {
   const store = memoryStore();
   const own = mine(store, S1);
-  const move = (email, assignedTo) => () => call(store, email, 'lead.save', {
+  const move = (assignedTo) => () => call(store, S1, 'lead.save', {
     lead: { id: own.id, updatedAt: lead(store, own.id).updatedAt, assignedTo }
   });
-  assert.equal(error(move(S1, S2)).code, 'FORBIDDEN');
-  assert.equal(error(move(ADMIN, '')).code, 'VALIDATION');
+  assert.equal(error(move('')).code, 'VALIDATION');
   store.db.Staff[2].active = false;
-  assert.equal(error(move(ADMIN, S2)).code, 'VALIDATION');
+  assert.equal(error(move(S2)).code, 'VALIDATION');
   store.db.Staff[2].active = true;
-  assert.equal(move(ADMIN, S2.toUpperCase())().lead.assignedTo, S2);
-  assert.equal(error(() => call(store, S1, 'lead.history', { leadId: own.id })).code, 'NOT_FOUND');
+  assert.equal(move(S2.toUpperCase())().lead.assignedTo, S2);
+});
+
+test('calling a typed number, then filling in the details', () => {
+  const store = memoryStore();
+  const number = store.db.Leads.find((l) => l.name === 'No name' && l.status === 'New');
+  const save = (over) => call(store, S1, 'lead.save', { lead: { id: number.id, updatedAt: lead(store, number.id).updatedAt, ...over } }).lead;
+  const called = save({ status: 'Called', assignedTo: S1 });
+  assert.deepEqual([called.status, called.assignedTo], ['Called', S1]);
+  const filled = save({ name: 'Real Name', requirement: '2 BHK', status: 'WIP' });
+  assert.deepEqual([filled.name, filled.status], ['Real Name', 'WIP']);
 });
 
 test('dead reason is required and cleared on revival', () => {
@@ -265,7 +254,7 @@ test('dead reason is required and cleared on revival', () => {
 test('visit status transitions', () => {
   const store = memoryStore();
   const cases = [
-    ['New', '2026-03-10', 'Site Visit Done'], ['WIP', '2026-03-01', 'Site Visit Done'],
+    ['New', '2026-03-10', 'Site Visit Done'], ['Called', '2026-03-10', 'Site Visit Done'], ['Called', '2026-03-11', 'Site Visit Planned'], ['WIP', '2026-03-01', 'Site Visit Done'],
     ['Site Visit Planned', '2026-03-10', 'Site Visit Done'], ['New', '2026-03-11', 'Site Visit Planned'],
     ['WIP', '2026-04-01', 'Site Visit Planned'], ['Site Visit Done', '2026-04-01', 'Site Visit Done'],
     ['Booked', '2026-03-01', 'Booked'], ['Dead', '2026-04-01', 'Dead']

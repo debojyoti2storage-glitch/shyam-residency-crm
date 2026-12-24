@@ -176,7 +176,7 @@ test('imported data works through the API rules', () => {
   const env = run(withRavi);
   const data = plain(env.gas.CRMCore.handle(env.gas.Store.create(env.spreadsheet),
     { email: 'ravi@example.com', now: new Date().toISOString(), today: '2026-03-10' }, 'bootstrap', {}));
-  assert.deepEqual(data.leads.map((l) => l.name), ['Asha Demo']);
+  assert.deepEqual(data.leads.map((l) => l.name), ['Asha Demo', 'Bala Demo', 'Chitra Demo']);
 });
 
 test('without an admin nobody is promoted, and the import waits until every lead has an owner', () => {

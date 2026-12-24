@@ -1,7 +1,7 @@
 import { h, clear, icon, emptyState, statusBadge, toast } from '../ui.js';
 import { state, staffName } from '../store.js';
 import { STATUSES, NONE, filterLeads, toCSV, fmtDate, fmtMobile } from '../format.js';
-import { leadForm, contactButtons, staffOptions, isAdmin, leadHref } from './lead.js';
+import { leadForm, contactButtons, staffOptions, leadHref } from './lead.js';
 
 const KEYS = ['q', 'status', 'source', 'assignee', 'interest'];
 const PAGE = 100;
@@ -63,7 +63,7 @@ export function render(container, params) {
     h('div', { class: 'field' }, h('label', { for: 'filter-q', class: 'visually-hidden' }, 'Search leads'), search),
     select('status', 'Status', [{ value: 'open', label: 'All open' }, ...plain(STATUSES)]),
     select('source', 'Source', sources),
-    isAdmin() ? select('assignee', 'Assignee', staffOptions(false)) : null,
+    select('assignee', 'Assignee', staffOptions(false)),
     select('interest', 'Interest', plain([...(state.lists.interestLevels || [])])));
 
   function clearFilters() {
@@ -85,7 +85,7 @@ export function render(container, params) {
       cell('Interest', lead.interest),
       cell('Requirement', lead.requirement),
       cell('Source', lead.source),
-      isAdmin() ? cell('Assigned to', staffName(lead.assignedTo)) : null,
+      cell('Assigned to', staffName(lead.assignedTo)),
       cell('Date', lead.date && fmtDate(lead.date)),
       h('td', null, h('div', { class: 'actions' }, contactButtons(lead, true))));
   }
@@ -103,7 +103,7 @@ export function render(container, params) {
         : emptyState('No leads yet', 'Add your first enquiry.', h('button', { type: 'button', class: 'btn btn-primary', onclick: () => leadForm() }, 'Add lead')));
       return;
     }
-    const heads = ['Lead', 'Mobile', 'Status', 'Interest', 'Requirement', 'Source', isAdmin() && 'Assigned to', 'Date', 'Contact'].filter(Boolean);
+    const heads = ['Lead', 'Mobile', 'Status', 'Interest', 'Requirement', 'Source', 'Assigned to', 'Date', 'Contact'];
     results.append(
       h('div', { class: 'row row-between' },
         h('p', { class: 'muted', role: 'status' }, `${visible.length} of ${state.leads.length} leads`),

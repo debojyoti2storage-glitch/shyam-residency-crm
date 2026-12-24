@@ -1,7 +1,7 @@
 import { h, emptyState } from '../ui.js';
 import { state, staffName, leadById } from '../store.js';
 import { STATUSES, NONE, statusKey, isOpenStatus, isTrue, bucketFollowUps, countBy, addDays } from '../format.js';
-import { isAdmin, leadForm } from './lead.js';
+import { leadForm } from './lead.js';
 
 const link = (params) => `#/leads?${new URLSearchParams(params)}`;
 
@@ -63,7 +63,8 @@ export function render(container) {
         count(due.today.length, 'Due today', '#/today'),
         count(planned, 'Visits in 7 days', '#/visits'),
         count(leads.filter((l) => isOpenStatus(l.status)).length, 'Open leads', link({ status: 'open' })),
-        count(n('New'), 'New leads', link({ status: 'New' })),
+        count(n('New'), 'To call', '#/calls'),
+        count(n('Called'), 'Called, details to fill', '#/calls'),
         count(n('Booked'), 'Booked', link({ status: 'Booked' })),
         count(leads.length, 'All leads', '#/leads')),
       leads.length ? h('div', { class: 'panels' },
@@ -73,5 +74,5 @@ export function render(container) {
         h('section', { class: 'card' }, h('h2', null, 'Leads by source'),
           h('ul', { class: 'bars' }, bySource.map(([source, value]) => barRow(source || 'No source', value, maxSource, link({ source: source || NONE }))))))
         : emptyState('No leads yet', 'Counts and charts appear once leads are added.'),
-      isAdmin() ? staffTable() : null));
+      staffTable()));
 }

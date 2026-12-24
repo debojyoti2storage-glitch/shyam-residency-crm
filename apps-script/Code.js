@@ -33,7 +33,10 @@ function run_(e) {
     throw { code: 'VALIDATION', message: 'The request was not understood.' };
   }
   var email = Auth.email(body.idToken);
-  if (WRITE_ACTIONS.indexOf(body.action) < 0) return handle_(email, body);
+  if (WRITE_ACTIONS.indexOf(body.action) < 0) {
+    var result = handle_(email, body);
+    return body.action === 'bootstrap' && adoptTypedLeads_() ? handle_(email, body) : result;
+  }
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_MS)) {
@@ -49,13 +52,34 @@ function run_(e) {
 }
 
 function handle_(email, body) {
+  return CRMCore.handle(Store.create(spreadsheet_()), context_(email), body.action, body.payload || {});
+}
+
+function context_(email) {
   var now = new Date();
-  var ctx = {
+  return {
     email: email,
     now: now.toISOString(),
     today: Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd')
   };
-  return CRMCore.handle(Store.create(spreadsheet_()), ctx, body.action, body.payload || {});
+}
+
+/* Picks up numbers typed into the Leads tab. Returns how many became leads. */
+function adoptTypedLeads_() {
+  var ss = spreadsheet_();
+  /* Old leads keep their old IDs, so they must be imported before new IDs are handed out. */
+  if (PropertiesService.getScriptProperties().getProperty('IMPORT_STATE') !== 'done' && legacySheet_(ss)) return 0;
+  if (!CRMCore.hasTypedLeads(Store.create(ss))) return 0;
+  var lock = LockService.getScriptLock();
+  /* If someone is saving, the numbers are picked up on the next refresh instead. */
+  if (!lock.tryLock(5000)) return 0;
+  try {
+    var count = CRMCore.adoptTypedLeads(Store.create(ss), context_(''));
+    SpreadsheetApp.flush();
+    return count;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /*

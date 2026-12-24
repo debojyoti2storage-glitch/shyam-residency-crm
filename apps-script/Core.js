@@ -26,7 +26,7 @@ var CRMCore = (function () {
   };
 
   var BOOLEAN_FIELDS = ['done', 'active'];
-  var STATUSES = ['New', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'];
+  var STATUSES = ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'];
   var BOOKING_STATUSES = ['Token received', 'Agreement done', 'Cancelled'];
   var ROLES = ['admin', 'staff'];
   var LIST_KEYS = ['sources', 'requirements', 'statuses', 'deadReasons', 'visitTypes', 'interestLevels'];
@@ -210,21 +210,17 @@ var CRMCore = (function () {
     if (!isAdmin(me)) fail('FORBIDDEN', 'Only an admin can do this.');
   }
 
-  function canSee(me, lead) {
-    return isAdmin(me) || lower(lead.assignedTo) === lower(me.email);
-  }
-
-  /* Another person's lead looks exactly like a missing one. */
-  function visibleLead(store, me, id) {
-    var lead = findBy(rows(store, 'Leads'), 'id', text(id));
-    if (!lead || !canSee(me, lead)) fail('NOT_FOUND', 'Lead not found.');
+  /* Every active person on the Staff tab works on all leads. */
+  function findLead(store, id) {
+    var lead = text(id) && findBy(rows(store, 'Leads'), 'id', text(id));
+    if (!lead) fail('NOT_FOUND', 'Lead not found.');
     return lead;
   }
 
-  function visibleChild(store, me, list, id, noun) {
+  function findChild(store, list, id, noun) {
     var row = findBy(list, 'id', id);
-    var lead = row && findBy(rows(store, 'Leads'), 'id', row.leadId);
-    if (!row || !lead || !canSee(me, lead)) fail('NOT_FOUND', noun + ' not found.');
+    var lead = row && row.leadId && findBy(rows(store, 'Leads'), 'id', row.leadId);
+    if (!row || !lead) fail('NOT_FOUND', noun + ' not found.');
     return { row: row, lead: lead };
   }
 
@@ -273,7 +269,7 @@ var CRMCore = (function () {
 
   function bootstrap(store, ctx, me) {
     var admin = isAdmin(me);
-    var leads = rows(store, 'Leads').filter(function (l) { return canSee(me, l); });
+    var leads = rows(store, 'Leads').filter(function (l) { return !!l.id; });
     var ids = {};
     leads.forEach(function (l) { ids['#' + l.id] = true; });
     function children(tab) {
@@ -284,7 +280,10 @@ var CRMCore = (function () {
       today: ctx.today,
       lists: lists(store),
       templates: rows(store, 'Templates').filter(function (t) { return admin || t.active; }),
-      staff: admin ? rows(store, 'Staff') : [me],
+      staff: rows(store, 'Staff').map(function (s) {
+        if (!admin && lower(s.email) !== me.email) s.mobile = '';
+        return s;
+      }),
       leads: leads,
       visits: children('Visits'),
       followUps: children('FollowUps'),
@@ -300,19 +299,12 @@ var CRMCore = (function () {
     var current = null;
     if (!creating) {
       current = findBy(all, 'id', id);
-      if (!current || !canSee(me, current)) fail('NOT_FOUND', 'Lead not found.');
+      if (!current) fail('NOT_FOUND', 'Lead not found.');
       checkConflict(input, current);
     }
 
     var patch = supplied(input, LEAD_FIELDS);
-    if (!isAdmin(me)) {
-      if (!creating && has(patch, 'assignedTo') && lower(patch.assignedTo) !== lower(current.assignedTo)) {
-        fail('FORBIDDEN', 'Only an admin can reassign a lead.');
-      }
-      delete patch.assignedTo;
-    } else if (has(patch, 'assignedTo')) {
-      patch.assignedTo = lower(patch.assignedTo);
-    }
+    if (has(patch, 'assignedTo')) patch.assignedTo = lower(patch.assignedTo);
 
     var lead = current ? pick('Leads', current) : pick('Leads', {});
     Object.keys(patch).forEach(function (f) { lead[f] = patch[f]; });
@@ -354,9 +346,7 @@ var CRMCore = (function () {
         return l.id !== id && (normaliseMobile(l.mobile) || l.mobile) === lead.mobile;
       })[0];
       if (twin) {
-        fail('DUPLICATE', isAdmin(me)
-          ? 'This mobile number is already on lead ' + twin.id + ' (' + twin.name + ').'
-          : 'A lead with this mobile number already exists.');
+        fail('DUPLICATE', 'This mobile number is already on lead ' + twin.id + ' (' + twin.name + ').');
       }
     }
 
@@ -378,13 +368,13 @@ var CRMCore = (function () {
   }
 
   /* Shared upsert steps for Visits, FollowUps and Bookings: access, conflict, patch. */
-  function openChild(store, ctx, me, tab, noun, input, fields) {
+  function openChild(store, tab, noun, input, fields) {
     var list = rows(store, tab);
     var id = text(input.id);
     var current = null;
     var lead;
     if (id) {
-      var found = visibleChild(store, me, list, id, noun);
+      var found = findChild(store, list, id, noun);
       current = found.row;
       lead = found.lead;
       if (has(input, 'leadId') && input.leadId !== undefined && text(input.leadId) !== current.leadId) {
@@ -392,7 +382,7 @@ var CRMCore = (function () {
       }
       checkConflict(input, current);
     } else {
-      lead = visibleLead(store, me, input.leadId);
+      lead = findLead(store, input.leadId);
     }
     var patch = supplied(input, fields);
     var row = current ? pick(tab, current) : pick(tab, {});
@@ -424,7 +414,7 @@ var CRMCore = (function () {
 
   function visitSave(store, ctx, me, payload) {
     var input = isObject(payload.visit) ? payload.visit : fail('VALIDATION', 'Visit details are missing.');
-    var child = openChild(store, ctx, me, 'Visits', 'Visit', input, VISIT_FIELDS);
+    var child = openChild(store, 'Visits', 'Visit', input, VISIT_FIELDS);
     var visit = child.row;
     if (!child.current && !visit.date) visit.date = ctx.today;
     if (!child.current || visit.date !== child.current.date) {
@@ -435,9 +425,9 @@ var CRMCore = (function () {
 
     var lead = pick('Leads', child.lead);
     if (visit.date && visit.date <= ctx.today) {
-      if (['New', 'WIP', 'Site Visit Planned'].indexOf(lead.status) >= 0) lead.status = 'Site Visit Done';
+      if (['New', 'Called', 'WIP', 'Site Visit Planned'].indexOf(lead.status) >= 0) lead.status = 'Site Visit Done';
     } else if (visit.date) {
-      if (['New', 'WIP'].indexOf(lead.status) >= 0) lead.status = 'Site Visit Planned';
+      if (['New', 'Called', 'WIP'].indexOf(lead.status) >= 0) lead.status = 'Site Visit Planned';
     }
     if (visit.interest) lead.interest = visit.interest;
     var moved = saveLeadIfChanged(store, ctx, child.lead, lead);
@@ -450,7 +440,7 @@ var CRMCore = (function () {
 
   function followUpSave(store, ctx, me, payload) {
     var input = isObject(payload.followUp) ? payload.followUp : fail('VALIDATION', 'Follow-up details are missing.');
-    var child = openChild(store, ctx, me, 'FollowUps', 'Follow-up', input, FOLLOWUP_FIELDS);
+    var child = openChild(store, 'FollowUps', 'Follow-up', input, FOLLOWUP_FIELDS);
     var followUp = child.row;
     if (!child.current || followUp.dueDate !== child.current.dueDate) {
       if (!followUp.dueDate) fail('VALIDATION', 'Follow-up date is required.');
@@ -468,7 +458,7 @@ var CRMCore = (function () {
 
   function bookingSave(store, ctx, me, payload) {
     var input = isObject(payload.booking) ? payload.booking : fail('VALIDATION', 'Booking details are missing.');
-    var child = openChild(store, ctx, me, 'Bookings', 'Booking', input, BOOKING_FIELDS);
+    var child = openChild(store, 'Bookings', 'Booking', input, BOOKING_FIELDS);
     var booking = child.row;
     if (!booking.status) booking.status = 'Token received';
     if (BOOKING_STATUSES.indexOf(booking.status) < 0) fail('VALIDATION', 'Choose a valid booking status.');
@@ -495,7 +485,7 @@ var CRMCore = (function () {
   }
 
   function leadHistory(store, ctx, me, payload) {
-    var lead = visibleLead(store, me, payload.leadId);
+    var lead = findLead(store, payload.leadId);
     return {
       activity: rows(store, 'Activity')
         .filter(function (a) { return a.leadId === lead.id; })
@@ -504,7 +494,7 @@ var CRMCore = (function () {
   }
 
   function whatsappLog(store, ctx, me, payload) {
-    var lead = visibleLead(store, me, payload.leadId);
+    var lead = findLead(store, payload.leadId);
     var template = findBy(rows(store, 'Templates'), 'id', text(payload.templateId));
     var named = template && (isAdmin(me) || template.active);
     return {
@@ -601,6 +591,73 @@ var CRMCore = (function () {
     return { activity: rows(store, 'Activity').sort(newestFirst).slice(0, limit) };
   }
 
+  /* ---------- numbers typed straight into the Leads tab ---------- */
+
+  function isTyped(row) {
+    return !text(row.id).trim() && !!(text(row.mobile).trim() || text(row.name).trim());
+  }
+
+  function hasTypedLeads(store) {
+    return store.all('Leads').some(isTyped);
+  }
+
+  /* dd.mm.yyyy (also / or -) or ISO; '' when it cannot be read. */
+  function readDate(value) {
+    var m = /^(\d{1,2})[.\/\-](\d{1,2})[.\/\-](\d{4})$/.exec(value);
+    var iso = m ? m[3] + '-' + pad(m[2], 2) + '-' + pad(m[1], 2) : value;
+    return isDate(iso) ? iso : '';
+  }
+
+  /*
+   * Gives rows that have a number (or name) but no ID everything a lead needs, so they show up
+   * under "To call". store.fillBlank(tab, keyField, makeRow) writes the row makeRow returns.
+   */
+  function adoptTypedLeads(store, ctx) {
+    var known = rows(store, 'Leads');
+    var staff = rows(store, 'Staff');
+    var next = maxNumber(known, 'SRP-');
+    var nextActivity = maxNumber(store.all('Activity'), 'A-');
+    var owners = {};
+    known.forEach(function (l) {
+      var mobile = normaliseMobile(l.mobile);
+      if (l.id && mobile && !owners['#' + mobile]) owners['#' + mobile] = l.id;
+    });
+    var activity = [];
+    store.fillBlank('Leads', 'id', function (raw) {
+      if (!isTyped(raw)) return null;
+      var lead = pick('Leads', raw);
+      LEAD_FIELDS.forEach(function (f) { lead[f] = lead[f].trim(); });
+      var detail = 'Number added in the sheet';
+      next += 1;
+      lead.id = 'SRP-' + pad(next, 3);
+      lead.name = lead.name || 'No name';
+      lead.mobile = normaliseMobile(lead.mobile) || lead.mobile;
+      var twin = lead.mobile && owners['#' + lead.mobile];
+      if (twin) detail += '. Same number as ' + twin;
+      else if (lead.mobile) owners['#' + lead.mobile] = lead.id;
+      if (lead.date && !readDate(lead.date)) detail += '. Date typed as: ' + lead.date;
+      lead.date = readDate(lead.date) || ctx.today;
+      lead.status = STATUSES.filter(function (s) { return lower(s) === lower(lead.status); })[0] || 'New';
+      if (lead.assignedTo) {
+        var matches = staff.filter(function (s) {
+          return s.active && (lower(s.email) === lower(lead.assignedTo) || lower(s.name) === lower(lead.assignedTo));
+        });
+        if (matches.length !== 1) detail += '. Assigned to (not on the staff list): ' + lead.assignedTo;
+        lead.assignedTo = matches.length === 1 ? lower(matches[0].email) : '';
+      }
+      lead.createdAt = ctx.now;
+      lead.updatedAt = ctx.now;
+      nextActivity += 1;
+      activity.push({
+        id: 'A-' + pad(nextActivity, 4), at: ctx.now, by: 'CRM sheet', leadId: lead.id,
+        type: 'lead.create', detail: detail.slice(0, 500)
+      });
+      return lead;
+    });
+    store.insertMany('Activity', activity);
+    return activity.length;
+  }
+
   var ACTIONS = {
     'bootstrap': bootstrap,
     'lead.save': leadSave,
@@ -628,6 +685,8 @@ var CRMCore = (function () {
 
   return {
     handle: handle,
+    hasTypedLeads: hasTypedLeads,
+    adoptTypedLeads: adoptTypedLeads,
     SCHEMA: SCHEMA,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     DEFAULT_TEMPLATES: DEFAULT_TEMPLATES,

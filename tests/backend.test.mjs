@@ -133,3 +133,49 @@ test('booleans survive the sheet', () => {
   assert.equal(data.me.active, true);
   assert.equal(data.templates[0].active, true);
 });
+
+test('numbers typed into the Leads tab become leads on the next load', () => {
+  const env = setUp();
+  const store = () => env.gas.Store.create(env.spreadsheet);
+  store().insert('Staff', { email: 's@example.com', name: 'Sam Demo', role: 'staff', mobile: '', active: true });
+  store().insert('Leads', { id: 'SRP-007', name: 'Old', mobile: '9000000001', status: 'WIP', updatedAt: 'x' });
+  const sheet = env.spreadsheet.getSheetByName('Leads');
+  const columns = plain(env.gas.CRMCore.SCHEMA.Leads);
+  const typed = (values) => sheet.data.push(columns.map((c) => values[c] ?? ''));
+  typed({ mobile: 9000000002 });
+  typed({ mobile: '+91 90000 00001', name: 'Twin', assignedTo: 'sam demo', date: '05.01.2026', status: 'wip' });
+  typed({});
+  typed({ mobile: 'ask at gate', assignedTo: 'Nobody', date: 'soon' });
+  typed({ remark: 'only a note' });
+
+  const { data } = env.post('bootstrap', {});
+  const [, a, b, c] = data.leads;
+  assert.equal(data.leads.length, 4);
+  assert.deepEqual([a.id, a.name, a.mobile, a.status, a.assignedTo, a.date], ['SRP-008', 'No name', '9000000002', 'New', '', data.today]);
+  assert.deepEqual([b.id, b.name, b.mobile, b.status, b.assignedTo, b.date], ['SRP-009', 'Twin', '9000000001', 'WIP', 's@example.com', '2026-01-05']);
+  assert.deepEqual([c.id, c.mobile, c.date], ['SRP-010', 'ask at gate', data.today]);
+  const detail = (id) => store().all('Activity').find((x) => x.leadId === id).detail;
+  assert.match(detail('SRP-009'), /Same number as SRP-007/);
+  assert.match(detail('SRP-010'), /soon.*Nobody/);
+  assert.equal(sheet.data.at(-1)[columns.indexOf('id')], '', 'a note alone is left alone');
+
+  const writes = sheet.writes;
+  assert.equal(env.post('bootstrap', {}).data.leads.length, 4);
+  assert.equal(sheet.writes, writes, 'nothing is written twice');
+  const saved = env.post('lead.save', { lead: { id: a.id, updatedAt: a.updatedAt, status: 'Called' } });
+  assert.equal(saved.data.lead.status, 'Called');
+});
+
+test('typed numbers wait while someone saves, and until the old sheet is imported', () => {
+  const env = setUp();
+  const sheet = env.spreadsheet.getSheetByName('Leads');
+  const columns = plain(env.gas.CRMCore.SCHEMA.Leads);
+  sheet.data.push(columns.map((c) => (c === 'mobile' ? '9000000002' : '')));
+  env.state.locked = true;
+  assert.equal(env.post('bootstrap', {}).data.leads.length, 0);
+  env.state.locked = false;
+  const legacy = env.spreadsheet.insertSheet('Sales Tracking');
+  assert.equal(env.post('bootstrap', {}).data.leads.length, 0);
+  legacy.name = 'Other';
+  assert.equal(env.post('bootstrap', {}).data.leads.length, 1);
+});

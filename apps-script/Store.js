@@ -112,7 +112,27 @@ var Store = (function () {
         }
       }
       if (index < 0) throw new Error('No row in "' + tab + '" with ' + keyField + ' ' + keyValue);
+      writeFields(tab, data, index, obj);
+      delete cache[tab];
+    }
 
+    /* Completes rows whose key cell is empty. makeRow(row) returns the full row, or null to skip it. */
+    function fillBlank(tab, keyField, makeRow) {
+      var data = load(tab);
+      data.values.forEach(function (line, index) {
+        if (isBlank(line)) return;
+        var row = {};
+        CRMCore.SCHEMA[tab].forEach(function (field) {
+          row[field] = decode(field, line[data.headers.indexOf(field)]);
+        });
+        if (row[keyField].trim()) return;
+        var made = makeRow(row);
+        if (made) writeFields(tab, data, index, made);
+      });
+      delete cache[tab];
+    }
+
+    function writeFields(tab, data, index, obj) {
       var run = [];
       var runStart = 0;
       for (var c = 0; c <= data.headers.length; c++) {
@@ -126,10 +146,9 @@ var Store = (function () {
           run = [];
         }
       }
-      delete cache[tab];
     }
 
-    return { all: all, insert: insert, insertMany: insertMany, update: update };
+    return { all: all, insert: insert, insertMany: insertMany, update: update, fillBlank: fillBlank };
   }
 
   return { create: create, encode: encode, decode: decode };

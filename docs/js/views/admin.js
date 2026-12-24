@@ -39,7 +39,7 @@ const list = (items) => h('ul', { class: 'stack', style: { 'list-style': 'none',
 function editStaff(person) {
   const fields = [
     { name: 'name', label: 'Name', required: true },
-    { name: 'role', label: 'Role', type: 'select', required: true, options: [{ value: 'staff', label: 'Staff: own leads only' }, { value: 'admin', label: 'Admin: everything' }] },
+    { name: 'role', label: 'Role', type: 'select', required: true, options: [{ value: 'staff', label: 'Staff: all leads' }, { value: 'admin', label: 'Admin: all leads and this screen' }] },
     { name: 'mobile', label: 'Mobile', type: 'tel' },
     { name: 'active', label: 'Active (can sign in)', type: 'checkbox' },
   ];

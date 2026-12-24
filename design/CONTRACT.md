@@ -24,7 +24,7 @@ Every value is a string unless noted. Dates `YYYY-MM-DD`. Timestamps ISO UTC. Em
 - **Settings**: key, value (value = JSON array string). Keys: sources, requirements, statuses, deadReasons, visitTypes, interestLevels
 
 IDs: leads continue `SRP-001`; others `V-`, `F-`, `B-`, `A-`, `T-` + 4-digit sequence. Allocate from the max existing number, under the lock.
-Statuses: New, WIP, Site Visit Planned, Site Visit Done, Booked, Dead. These six are fixed in code (settings.save rejects changes to `statuses`).
+Statuses: New, Called, WIP, Site Visit Planned, Site Visit Done, Booked, Dead. These seven are fixed in code (settings.save rejects changes to `statuses`).
 
 ## 3. API
 
@@ -49,11 +49,11 @@ Codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, VALIDATION, DUPLICATE, CONFLICT, B
 Rules:
 - `*.save` upserts: no id = create, id = patch of only the supplied known fields. Never accept id, createdBy, createdAt, updatedAt or activity from the client on create. No delete actions.
 - Edits must send the row's last seen `updatedAt`; mismatch -> CONFLICT ("Someone else changed this. Refresh and try again.").
-- Staff see and change only leads with assignedTo = their email, and child rows of those leads. For another's lead return NOT_FOUND, not FORBIDDEN. Staff-created leads are always assigned to themselves; only admins reassign, and only to active staff. A child row's leadId cannot change after creation.
-- `staff` in bootstrap: admins get full rows; staff get only their own row. `templates`: staff get active only.
+- Every active person sees and changes all leads and can reassign them, only to active staff. A new lead belongs to its creator unless another owner is chosen. bootstrap picks up rows typed into the Leads tab that have a mobile or name but no id (Core.adoptTypedLeads): they get an id, date, status New and one Activity row. Flow: New (to call) -> Called (details to fill) -> WIP. A child row's leadId cannot change after creation.
+- `staff` in bootstrap: all rows, but only admins receive colleagues' mobile numbers. `templates`: staff get active only.
 - Lead validation: name required; mobile normalised to a 10-digit Indian number (strip +91/0/spaces), or 8-15 digits with leading `+` for foreign; either mobile or remark required; email format; status in list; Dead requires deadReason; field length max 5000.
-- Duplicate mobile (compare across ALL leads) -> DUPLICATE unless allowDuplicate. The message must not reveal whose lead it is or its id, unless caller is admin.
-- visit.save with date <= today moves lead New/WIP/Site Visit Planned -> Site Visit Done; future date moves New/WIP -> Site Visit Planned. Interest copied to lead when set. booking.save not Cancelled sets lead Booked; cancelling sets it to WIP.
+- Duplicate mobile (compare across ALL leads) -> DUPLICATE unless allowDuplicate. The message names the existing lead.
+- visit.save with date <= today moves lead New/Called/WIP/Site Visit Planned -> Site Visit Done; future date moves New/Called/WIP -> Site Visit Planned. Interest copied to lead when set. booking.save not Cancelled sets lead Booked; cancelling sets it to WIP.
 - An admin cannot deactivate or demote the last active admin.
 - Each write appends one Activity row (detail = short human text naming changed fields).
 
@@ -80,7 +80,7 @@ Visit Date/Type/Attendees may hold several newline-separated values, one per vis
 - `ui.js`: `h(tag, props, ...children)` DOM builder (text via textContent only, NO innerHTML with data anywhere), `toast(msg, kind)`, `openDialog({title, body, actions})` using `<dialog>`, `formDialog({title, fields, values, submitLabel, onSubmit})` where field = {name,label,type:text|tel|email|date|number|select|textarea|checkbox,options,required,hint}; shows errors inline, keeps input on failure, disables submit while saving; `icon(name)`, `emptyState(...)`.
 - Each view: `export function render(container, params)`; may return a cleanup function.
 - `whatsapp.js`: `openWhatsApp(lead)` (template picker dialog with editable preview, then opens `https://wa.me/<digits>?text=` with `noopener`, then logs whatsapp.log), pure helpers `waNumber(mobile)` (10 digits -> 91 prefix) and `fillTemplate(body, vars)`. Placeholders: {name} {staff} {project} {requirement} {visitDate} {flat}. An unfilled placeholder blocks opening with a clear message. UI says "WhatsApp opened", never "sent". The window must be opened synchronously in the click.
-- Routes (hash): `#/`, `#/today`, `#/leads`, `#/pipeline`, `#/lead/SRP-001`, `#/visits`, `#/bookings`, `#/admin` (admin only).
+- Routes (hash): `#/`, `#/calls`, `#/today`, `#/leads`, `#/pipeline`, `#/lead/SRP-001`, `#/visits`, `#/bookings`, `#/admin` (admin only).
 
 ## 5. Visual direction
 

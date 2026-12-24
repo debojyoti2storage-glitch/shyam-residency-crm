@@ -5,6 +5,7 @@ import { isDemo } from './api.js';
 import * as auth from './auth.js';
 import { CONFIG } from './config.js';
 import * as dashboard from './views/dashboard.js';
+import * as calls from './views/calls.js';
 import * as today from './views/today.js';
 import * as leads from './views/leads.js';
 import * as pipeline from './views/pipeline.js';
@@ -16,6 +17,7 @@ import * as admin from './views/admin.js';
 
 const ROUTES = {
   '': { view: dashboard, title: 'Dashboard', icon: 'home' },
+  calls: { view: calls, title: 'Calls', icon: 'phone' },
   today: { view: today, title: 'Today', icon: 'today' },
   leads: { view: leads, title: 'Leads', icon: 'leads' },
   pipeline: { view: pipeline, title: 'Pipeline', icon: 'pipeline' },
@@ -24,8 +26,8 @@ const ROUTES = {
   bookings: { view: bookings, title: 'Bookings', icon: 'bookings' },
   admin: { view: admin, title: 'Admin', icon: 'admin', adminOnly: true }
 };
-const SIDEBAR = ['', 'today', 'leads', 'pipeline', 'visits', 'bookings', 'admin'];
-const BOTTOM = ['today', 'leads', 'pipeline', 'visits'];
+const SIDEBAR = ['', 'calls', 'today', 'leads', 'pipeline', 'visits', 'bookings', 'admin'];
+const BOTTOM = ['calls', 'today', 'leads', 'pipeline'];
 const DEMO_USERS = ['admin@example.com', 'staff1@example.com', 'staff2@example.com'];
 const PROJECT = CONFIG.PROJECT_NAME || 'Sales CRM';
 

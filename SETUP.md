@@ -28,7 +28,7 @@ The import happens **only once**. Each old lead goes to the person named in **As
 3. Add one row per person who will use the CRM:
    - `email`: the Google address they will sign in with
    - `name`: spelled exactly as in the **Assigned To** column of Sales Tracking
-   - `role`: `staff`. (`admin` is optional: an admin sees every lead, can reassign leads and gets the Admin screen. Setup never makes anyone an admin.)
+   - `role`: `staff`. (`admin` is optional: an admin gets the Admin screen for staff, messages and lists. Setup never makes anyone an admin.)
    - `mobile`: 10 digits (optional)
    - `active`: `TRUE`
 
@@ -83,7 +83,7 @@ In the sheet: **CRM > Set client ID**, paste the Client ID, click **OK**.
 
 ### Is "Anyone" safe?
 
-"Anyone" means anyone can *knock on the door*, not that they can read your data. Every request must carry a Google sign-in proof. The script checks with Google that the proof is genuine, was issued for **your** client ID and is not expired, and then that the email is an **active** person on the Staff tab. Everyone else gets an error and no data. Staff see only leads assigned to them. "Anyone" is needed because the website is on GitHub, not on Google.
+"Anyone" means anyone can *knock on the door*, not that they can read your data. Every request must carry a Google sign-in proof. The script checks with Google that the proof is genuine, was issued for **your** client ID and is not expired, and then that the email is an **active** person on the Staff tab. Everyone else gets an error and no data. Everyone on the Staff tab sees and edits all leads. "Anyone" is needed because the website is on GitHub, not on Google.
 
 What this depends on: your staff protecting their Google accounts (turn on 2-Step Verification), the sheet staying unshared, and you deactivating people who leave.
 
@@ -108,9 +108,16 @@ If the site is not published yet: in the repository go to **Settings > Pages**, 
 
 In the CRM open **Admin > Staff > Add staff**. Enter the exact Google email, name, role and mobile. Send them the site address. They click **Sign in with Google**.
 
-Without an admin, do all of this in the sheet instead: add people on the **Staff** tab, set `active` to `FALSE` when someone leaves, and change `assignedTo` on the **Leads** tab to move a lead. Each person sees only their own leads, so only the sheet's owner can see them all.
+Without an admin, do all of this in the sheet instead: add people on the **Staff** tab, set `active` to `FALSE` when someone leaves, and edit WhatsApp messages and dropdown lists on the **Templates** and **Settings** tabs. Everyone sees and edits all leads, and anyone can reassign a lead in the CRM.
 
 With an admin, when someone leaves: **Admin > Staff > Deactivate**, then reassign their leads. The last active admin cannot be removed from inside the CRM.
+
+## Adding numbers in the sheet
+
+1. Open the **Leads** tab and type or paste numbers in the `mobile` column, one per row, below the last row. Name, source and other columns are optional. **Leave `id`, `createdAt` and `updatedAt` empty.**
+2. The next time anyone opens the CRM or presses Refresh, each number gets an ID and appears under **Calls > To call**.
+3. Pressing **Call** (or **Mark called**) moves it to **Called: fill in details**. **No answer** puts it back.
+4. **Fill details** saves the customer's details and moves the lead on to WIP.
 
 ## After a code change: publish a new version
 

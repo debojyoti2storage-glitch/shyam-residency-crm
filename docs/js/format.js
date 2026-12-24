@@ -4,8 +4,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_MS = 86400000;
 
-export const STATUSES = ['New', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'];
-const STATUS_KEYS = { New: 'new', WIP: 'wip', 'Site Visit Planned': 'planned', 'Site Visit Done': 'done', Booked: 'booked', Dead: 'dead' };
+/** Name given to numbers typed into the sheet without one. */
+export const NO_NAME = 'No name';
+export const STATUSES = ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'];
+const STATUS_KEYS = { New: 'new', Called: 'called', WIP: 'wip', 'Site Visit Planned': 'planned', 'Site Visit Done': 'done', Booked: 'booked', Dead: 'dead' };
 export const statusKey = (status) => STATUS_KEYS[status] || 'new';
 export const isOpenStatus = (status) => status !== 'Booked' && status !== 'Dead';
 

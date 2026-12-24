@@ -41,7 +41,7 @@ node --test
 ## Privacy and its limits
 
 - The **code is public** (GitHub); the **data is private** (your Google Sheet). Never commit real names, numbers, emails, sheet IDs or secrets.
-- The web app URL and OAuth client ID are public by design. Access is controlled on the server: a verified Google sign-in from an active person on the Staff tab. Staff receive only their own leads.
+- The web app URL and OAuth client ID are public by design. Access is controlled on the server: a verified Google sign-in from an active person on the Staff tab. Everyone on that tab sees and edits all leads.
 - Anyone who can open the Google Sheet itself sees everything. Keep it unshared.
 - Staff can copy whatever they are allowed to see. Deactivating someone stops new access; it cannot recall what they already saw.
 - The sign-in token is held in memory only, so reloading the page may ask you to sign in again.

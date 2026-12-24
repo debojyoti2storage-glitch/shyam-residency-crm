@@ -25,9 +25,9 @@ export function seed(todayISO) {
   const leadRows = [
     ['Rohan Verma', S1, 'New', 'Website', '2 BHK', '55 lakh', 'North side', '', 0, 'Asked for a price list.', 'Call back'],
     ['Sunita Joshi', S2, 'New', 'Walk-in', '3 BHK', '80 lakh', 'Station road', '', 0, 'Prefers a higher floor.', 'Call back'],
-    ['Imran Sheikh', S1, 'New', 'Facebook', '1 BHK', '32 lakh', 'Old town', '', 1, '', 'First call'],
-    ['Kavita Desai', A, 'New', 'Reference', '2 BHK', '60 lakh', 'Lake view', '', 2, 'Referred by an owner.', 'First call'],
-    ['Manoj Pillai', S2, 'New', 'Hoarding', 'Shop', '45 lakh', 'Market area', '', 3, '', 'First call'],
+    ['No name', '', 'New', '', '', '', '', '', 1, '', ''],
+    ['No name', '', 'New', '', '', '', '', '', 1, '', ''],
+    ['No name', S2, 'Called', '', '', '', '', '', 2, '', ''],
     ['Deepa Kulkarni', S1, 'WIP', 'Property portal', '2 BHK', '58 lakh', 'North side', 'Medium', 6, 'Comparing two projects.', 'Share floor plan'],
     ['Vikram Sethi', S1, 'WIP', 'Google Ads', '3 BHK', '90 lakh', 'Ring road', 'High', 9, 'Loan pre-approval in progress.', 'Confirm visit day'],
     ['Anita Fernandes', S2, 'WIP', 'Website', '2 BHK', '52 lakh', 'West end', 'Medium', 12, '', 'Send brochure'],
@@ -54,7 +54,7 @@ export function seed(todayISO) {
     return {
       id: leadId(i + 1), date: day(-age), source, location, name,
       mobile: '90000000' + pad(i + 1, 2),
-      email: i % 3 === 0 ? name.toLowerCase().replace(/ /g, '.') + '@example.com' : '',
+      email: i % 3 === 0 && name !== 'No name' ? name.toLowerCase().replace(/ /g, '.') + '@example.com' : '',
       requirement, budget, assignedTo, status, deadReason: deadReason || '', remark, interest, nextAction,
       createdAt: at(-age), updatedAt: at(-Math.min(age, 1))
     };
@@ -116,7 +116,7 @@ export function seed(todayISO) {
   }));
 
   const Activity = Leads.map((l, i) => ({
-    id: 'A-' + pad(i + 1, 4), at: l.createdAt, by: l.assignedTo, leadId: l.id,
+    id: 'A-' + pad(i + 1, 4), at: l.createdAt, by: l.assignedTo || 'CRM sheet', leadId: l.id,
     type: 'lead.create', detail: 'Created lead'
   }));
 
@@ -132,7 +132,7 @@ export function seed(todayISO) {
     sources: ['Walk-in', 'Reference', 'Website', 'Facebook', 'Instagram', 'Google Ads', 'Hoarding',
       'Newspaper', 'Property portal', 'Channel partner', 'Other'],
     requirements: ['1 BHK', '2 BHK', '3 BHK', '4 BHK', 'Shop', 'Office', 'Other'],
-    statuses: ['New', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'],
+    statuses: ['New', 'Called', 'WIP', 'Site Visit Planned', 'Site Visit Done', 'Booked', 'Dead'],
     deadReasons: ['Budget mismatch', 'Bought elsewhere', 'Location not suitable',
       'Requirement not available', 'Not responding', 'Plan postponed', 'Wrong number', 'Other'],
     visitTypes: ['1st Visit', '2nd Visit', '3rd Visit', 'Further visit'],

@@ -68,9 +68,7 @@ function setup() {
       unknownAssignees: [], unassignedRows: [], unparsedDates: 0, note: ''
     };
     var state = properties.getProperty('IMPORT_STATE');
-    var legacy = ss.getSheets().filter(function (sheet) {
-      return sheet.getName().trim().toLowerCase() === LEGACY_TAB.toLowerCase();
-    })[0];
+    var legacy = legacySheet_(ss);
     if (state === 'done') {
       summary.note = 'Tabs checked. The old data was already imported earlier.';
     } else if (state === 'started') {
@@ -82,7 +80,7 @@ function setup() {
     } else {
       var data = readLegacy_(legacy, store, adminEmail, me, summary);
       if (!adminEmail && (summary.unknownAssignees.length || summary.unassignedRows.length)) {
-        /* Nobody could see these leads in the CRM, so ask first instead of importing them. */
+        /* The import runs once, so ask for the missing names first instead of losing who owns a lead. */
         summary.leads = summary.visits = summary.followUps = summary.bookings = 0;
         summary.note = 'Tabs checked, but nothing was imported yet.' +
           (summary.unknownAssignees.length ? ' Add these people to the Staff tab with their email and active = TRUE, ' +
@@ -108,6 +106,12 @@ function setup() {
   } finally {
     lock.releaseLock();
   }
+}
+
+function legacySheet_(ss) {
+  return ss.getSheets().filter(function (sheet) {
+    return sheet.getName().trim().toLowerCase() === LEGACY_TAB.toLowerCase();
+  })[0];
 }
 
 /* Checks every tab before changing anything, then creates tabs and missing columns. */

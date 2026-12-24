@@ -1,15 +1,13 @@
 import { h, clear } from '../ui.js';
 import { state, leadById, staffName } from '../store.js';
 import { STATUSES, filterLeads } from '../format.js';
-import { changeStatus, staffOptions, isAdmin, leadHref } from './lead.js';
+import { changeStatus, staffOptions, leadHref } from './lead.js';
 
 const CAP = 50;
 let person = '';
 const openColumns = new Map();
 
 export function render(container) {
-  const admin = isAdmin();
-  if (!admin) person = '';
   const narrow = window.matchMedia('(max-width: 767px)').matches;
   const board = h('div', { class: 'board' });
   let dragged = '';
@@ -26,7 +24,7 @@ export function render(container) {
     const li = h('li', { class: 'pcard wrap', draggable: !narrow },
       h('a', { class: 'lead-link', href: leadHref(lead.id), draggable: false }, lead.name || lead.id),
       h('p', { class: 'muted small' }, [lead.requirement, lead.budget, lead.interest].filter(Boolean).join(', ')),
-      admin ? h('p', { class: 'muted small' }, staffName(lead.assignedTo)) : null,
+      h('p', { class: 'muted small' }, staffName(lead.assignedTo)),
       move);
     li.addEventListener('dragstart', (e) => {
       dragged = lead.id;
@@ -64,14 +62,11 @@ export function render(container) {
     clear(board).append(...STATUSES.map((s) => column(s, leads.filter((l) => l.status === s))));
   }
 
-  let filter = null;
-  if (admin) {
-    const select = h('select', { id: 'pipe-person', value: person },
-      h('option', { value: '' }, 'Everyone'),
-      staffOptions(false).map((o) => h('option', { value: o.value }, o.label)));
-    select.addEventListener('change', () => { person = select.value; draw(); });
-    filter = h('div', { class: 'field' }, h('label', { for: 'pipe-person', class: 'visually-hidden' }, 'Show leads of'), select);
-  }
+  const select = h('select', { id: 'pipe-person', value: person },
+    h('option', { value: '' }, 'Everyone'),
+    staffOptions(false).map((o) => h('option', { value: o.value }, o.label)));
+  select.addEventListener('change', () => { person = select.value; draw(); });
+  const filter = h('div', { class: 'field' }, h('label', { for: 'pipe-person', class: 'visually-hidden' }, 'Show leads of'), select);
 
   draw();
   container.append(h('div', { class: 'page-head' }, h('h1', null, 'Pipeline'), filter), board);

@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { state, save, visitsFor, bookingFor, staffName } from './store.js';
 import { h, openDialog, toast } from './ui.js';
-import { fmtDate } from './format.js';
+import { fmtDate, NO_NAME } from './format.js';
 
 export const PLACEHOLDERS = [
   ['name', 'Customer name'],
@@ -61,7 +61,7 @@ export function templateVars(lead) {
   const booking = bookingFor(lead.id);
   const booked = booking && booking.status !== 'Cancelled' ? booking.flatNo : '';
   return {
-    name: lead.name,
+    name: lead.name === NO_NAME ? '' : lead.name,
     staff: state.me?.name || (state.me?.email ? staffName(state.me.email) : ''),
     project: CONFIG.PROJECT_NAME,
     requirement: lead.requirement,

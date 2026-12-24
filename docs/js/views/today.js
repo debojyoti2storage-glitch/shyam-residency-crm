@@ -1,9 +1,9 @@
 import { h, icon, emptyState } from '../ui.js';
 import { state, leadById, staffName } from '../store.js';
 import { bucketFollowUps, dayParts, relativeDay, addDays, fmtDate } from '../format.js';
-import { contactButtons, doneForm, followUpForm, isAdmin, leadHref, staffOptions } from './lead.js';
+import { contactButtons, doneForm, followUpForm, leadHref, staffOptions } from './lead.js';
 
-// Kept while the app is open, so a save does not reset the admin's choice.
+// Kept while the app is open, so a save does not reset the choice.
 let person = '';
 
 function dueRow(date, tone, lead, lines, buttons) {
@@ -18,8 +18,6 @@ function dueRow(date, tone, lead, lines, buttons) {
 }
 
 export function render(container) {
-  const admin = isAdmin();
-  if (!admin) person = '';
   const mine = (lead) => lead && (!person || String(lead.assignedTo).toLowerCase() === person);
   const buckets = bucketFollowUps(state.followUps.filter((f) => mine(leadById(f.leadId))), state.today);
   const end = addDays(state.today, 7);
@@ -30,7 +28,7 @@ export function render(container) {
   const followRow = (tone) => (f) => {
     const lead = leadById(f.leadId);
     return dueRow(f.dueDate, tone, lead,
-      [f.remark, [tone === 'overdue' ? relativeDay(f.dueDate, state.today) : '', lead.requirement, admin ? staffName(lead.assignedTo) : ''].filter(Boolean).join(', ')],
+      [f.remark, [tone === 'overdue' ? relativeDay(f.dueDate, state.today) : '', lead.requirement, staffName(lead.assignedTo)].filter(Boolean).join(', ')],
       [
         contactButtons(lead),
         h('button', { type: 'button', class: 'btn btn-primary', onclick: () => doneForm(f) }, icon('check'), 'Mark done'),
@@ -42,19 +40,16 @@ export function render(container) {
     h('h2', null, `${title} (${rows.length})`),
     rows.length ? h('ul', { class: 'duelist' }, rows) : h('p', { class: 'muted' }, none));
 
-  let filter = null;
-  if (admin) {
-    const select = h('select', { id: 'today-person', value: person },
-      h('option', { value: '' }, 'Everyone'),
-      staffOptions(false).map((o) => h('option', { value: o.value }, o.label)));
-    select.addEventListener('change', () => {
-      person = select.value;
-      container.replaceChildren();
-      render(container);
-      container.querySelector('#today-person').focus();
-    });
-    filter = h('div', { class: 'field' }, h('label', { for: 'today-person', class: 'visually-hidden' }, 'Show follow-ups of'), select);
-  }
+  const select = h('select', { id: 'today-person', value: person },
+    h('option', { value: '' }, 'Everyone'),
+    staffOptions(false).map((o) => h('option', { value: o.value }, o.label)));
+  select.addEventListener('change', () => {
+    person = select.value;
+    container.replaceChildren();
+    render(container);
+    container.querySelector('#today-person').focus();
+  });
+  const filter = h('div', { class: 'field' }, h('label', { for: 'today-person', class: 'visually-hidden' }, 'Show follow-ups of'), select);
 
   const nothing = !buckets.overdue.length && !buckets.today.length && !buckets.upcoming.length && !visits.length;
 
@@ -71,7 +66,7 @@ export function render(container) {
         visits.length ? section('Site visits coming up', visits.map((v) => {
           const lead = leadById(v.leadId);
           return dueRow(v.date, v.date === state.today ? 'today' : '', lead,
-            [[v.visitType || 'Site visit', v.attendees, admin ? staffName(lead.assignedTo) : ''].filter(Boolean).join(', ')],
+            [[v.visitType || 'Site visit', v.attendees, staffName(lead.assignedTo)].filter(Boolean).join(', ')],
             contactButtons(lead));
         })) : null
       ]));

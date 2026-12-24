@@ -1,12 +1,11 @@
 import { h, icon, emptyState } from '../ui.js';
 import { state, leadById, staffName } from '../store.js';
 import { fmtDate, fmtAmount } from '../format.js';
-import { bookingForm, contactButtons, isAdmin, leadHref, BOOKING_STATUSES } from './lead.js';
+import { bookingForm, contactButtons, leadHref, BOOKING_STATUSES } from './lead.js';
 
 let tab = '';
 
 export function render(container) {
-  const admin = isAdmin();
   const all = state.bookings.filter((b) => leadById(b.leadId))
     .sort((a, b) => String(b.tokenDate || b.createdAt).localeCompare(String(a.tokenDate || a.createdAt)));
   const body = h('div');
@@ -24,7 +23,7 @@ export function render(container) {
       cell('Token amount', fmtAmount(booking.tokenAmount), 'num'),
       cell('Token date', booking.tokenDate && fmtDate(booking.tokenDate)),
       cell('Status', h('span', { class: ['badge', booking.status === 'Cancelled' ? 'badge--dead' : booking.status === 'Agreement done' ? 'badge--booked' : 'badge--wip'] }, booking.status)),
-      admin ? cell('Assigned to', staffName(lead.assignedTo)) : null,
+      cell('Assigned to', staffName(lead.assignedTo)),
       h('td', null, h('div', { class: 'actions' }, contactButtons(lead, true),
         h('button', { type: 'button', class: 'btn btn-icon', 'aria-label': `Edit booking of ${lead.name}`, title: 'Edit', onclick: () => bookingForm(lead, booking) }, icon('edit')))));
   }
@@ -41,7 +40,7 @@ export function render(container) {
       body.replaceChildren(emptyState('No bookings here', 'A booking appears when a token is recorded for a lead.'));
       return;
     }
-    const heads = ['Lead', 'Flat', 'Type', 'Rate per sq ft', 'Token amount', 'Token date', 'Status', admin && 'Assigned to', 'Actions'].filter(Boolean);
+    const heads = ['Lead', 'Flat', 'Type', 'Rate per sq ft', 'Token amount', 'Token date', 'Status', 'Assigned to', 'Actions'];
     body.replaceChildren(h('table', { class: 'table' },
       h('thead', null, h('tr', null, heads.map((t) => h('th', { scope: 'col', class: t === 'Rate per sq ft' || t === 'Token amount' ? 'num' : null }, t)))),
       h('tbody', null, rows.map(row))));

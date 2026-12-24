@@ -137,6 +137,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   font-size: 0.8rem; font-weight: 600; white-space: nowrap; color: var(--muted);
 }
 .badge--new { color: var(--info); }
+.badge--called { color: var(--info); border-style: dashed; }
 .badge--wip { color: var(--warn); }
 .badge--planned { color: var(--text); border-style: dashed; }
 .badge--done { color: var(--text); }
@@ -202,7 +203,7 @@ main:focus { outline: none; }
 .toast--ok { border-left: 4px solid var(--accent); }
 
 /* Dashboard */
-.counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .count { display: flex; flex-direction: column; padding: 12px 14px; background: var(--surface); color: var(--text); text-decoration: none; }
 .count:hover { background: var(--surface-2); }
 .count b { font-size: 1.75rem; line-height: 1.15; letter-spacing: -0.02em; }
@@ -265,6 +266,7 @@ a.bar-row:hover .bar-label { text-decoration: underline; }
 }
 
 @media (max-width: 767px) {
+  .counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :root { --tap: 44px; }
   .shell { display: block; }
   .sidebar { display: none; }

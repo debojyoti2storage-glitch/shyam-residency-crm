@@ -3,10 +3,9 @@ import { h, clear, icon, toast, openDialog, formDialog, emptyState, statusBadge 
 import { state, load, save, leadById, staffName, visitsFor, followUpsFor, bookingFor } from '../store.js';
 import { call } from '../api.js';
 import { openWhatsApp, waDisabledReason } from '../whatsapp.js';
-import { STATUSES, fmtDate, fmtDateTime, fmtMobile, fmtAmount, telHref, relativeDay, isTrue } from '../format.js';
+import { STATUSES, NO_NAME, fmtDate, fmtDateTime, fmtMobile, fmtAmount, telHref, relativeDay, isTrue } from '../format.js';
 
 export const BOOKING_STATUSES = ['Token received', 'Agreement done', 'Cancelled'];
-export const isAdmin = () => !!state.me && state.me.role === 'admin';
 export const leadHref = (id) => `#/lead/${encodeURIComponent(id)}`;
 
 /** Staff that can be chosen or filtered on. */
@@ -51,11 +50,12 @@ async function submit(action, payload, done) {
 
 const edit = (row) => (row ? { id: row.id, updatedAt: row.updatedAt } : {});
 
-export function leadForm(lead, onSaved) {
-  const admin = isAdmin();
+/** preset = values to offer in the form that differ from the saved lead. */
+export function leadForm(lead, preset = {}) {
   const lists = state.lists;
+  const saved = lead ? { ...lead, assignedTo: String(lead.assignedTo || '').toLowerCase() } : null;
   const values = lead
-    ? { ...lead, assignedTo: String(lead.assignedTo || '').toLowerCase() }
+    ? { ...saved, ...(lead.name === NO_NAME ? { name: '' } : {}), ...preset }
     : { status: 'New', date: state.today, assignedTo: state.me.email.toLowerCase() };
   const fields = [
     { name: 'name', label: 'Customer name', required: true },
@@ -65,17 +65,17 @@ export function leadForm(lead, onSaved) {
     { name: 'location', label: 'Location' },
     { name: 'requirement', label: 'Requirement', type: 'select', options: lists.requirements },
     { name: 'budget', label: 'Budget' },
-    admin && { name: 'assignedTo', label: 'Assigned to', type: 'select', required: true, options: staffOptions(true) },
+    { name: 'assignedTo', label: 'Assigned to', type: 'select', required: !!values.assignedTo, options: staffOptions(true) },
     { name: 'status', label: 'Status', type: 'select', required: true, options: lists.statuses || STATUSES },
     { name: 'deadReason', label: 'Why is it dead?', type: 'select', required: true, options: lists.deadReasons, showIf: (v) => v.status === 'Dead' },
     { name: 'interest', label: 'Interest', type: 'select', options: lists.interestLevels },
     { name: 'nextAction', label: 'Next action' },
     { name: 'date', label: 'Enquiry date', type: 'date' },
     { name: 'remark', label: 'Remark', type: 'textarea' }
-  ].filter(Boolean);
+  ];
 
   return formDialog({
-    title: lead ? `Edit ${lead.name}` : 'Add lead',
+    title: lead ? `Edit ${lead.name === NO_NAME ? fmtMobile(lead.mobile) : lead.name}` : 'Add lead',
     fields,
     values,
     submitLabel: lead ? 'Save changes' : 'Add lead',
@@ -84,13 +84,12 @@ export function leadForm(lead, onSaved) {
       const patch = edit(lead);
       // Send only what changed, so untouched imported values are not re-validated.
       for (const [key, value] of Object.entries(input)) {
-        if (!lead || value !== String(values[key] ?? '').trim()) patch[key] = value;
+        if (!lead || value !== String(saved[key] ?? '').trim()) patch[key] = value;
       }
       if (lead && input.status === 'Dead' && lead.status !== 'Dead') patch.deadReason = input.deadReason;
       const send = async (allowDuplicate) => {
-        const data = await submit('lead.save', allowDuplicate ? { lead: patch, allowDuplicate: true } : { lead: patch },
+        await submit('lead.save', allowDuplicate ? { lead: patch, allowDuplicate: true } : { lead: patch },
           lead ? 'Changes saved' : 'Lead added');
-        if (onSaved) onSaved(data.lead);
       };
       try {
         await send(false);
@@ -230,13 +229,23 @@ export async function changeStatus(lead, status) {
   }
 }
 
-/** Call and WhatsApp buttons. */
+/** A called number leaves "To call" and waits under "Called" for its details. */
+export async function markCalled(lead) {
+  try {
+    await save('lead.save', { lead: { ...edit(lead), status: 'Called', ...(lead.assignedTo ? {} : { assignedTo: state.me.email }) } });
+    toast('Moved to Called. Fill in the customer details there.', 'ok');
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+/** Call and WhatsApp buttons. Calling a new number also marks it as called. */
 export function contactButtons(lead, compact) {
   const tel = telHref(lead.mobile);
   const reason = waDisabledReason(lead);
   const cls = compact ? 'btn btn-icon' : 'btn';
   return [
-    tel ? h('a', { class: cls, href: tel, 'aria-label': `Call ${lead.name}`, title: 'Call' }, icon('phone'), compact ? null : 'Call') : null,
+    tel ? h('a', { class: cls, href: tel, 'aria-label': `Call ${lead.name}`, title: 'Call', onclick: () => { if (lead.status === 'New') markCalled(lead); } }, icon('phone'), compact ? null : 'Call') : null,
     h('button', { type: 'button', class: cls, disabled: !!reason, 'aria-label': `WhatsApp ${lead.name}`, title: reason || 'WhatsApp', onclick: () => openWhatsApp(lead) },
       icon('whatsapp'), compact ? null : 'WhatsApp')
   ];
@@ -284,7 +293,7 @@ const editButton = (label, onclick) => h('button', { type: 'button', class: 'btn
 export function render(container, params) {
   const lead = leadById(params.id);
   if (!lead) {
-    container.append(emptyState('Lead not found', 'It may belong to someone else, or the link is wrong.',
+    container.append(emptyState('Lead not found', 'The link may be wrong.',
       h('a', { class: 'btn', href: '#/leads' }, 'Go to leads')));
     return undefined;
   }
