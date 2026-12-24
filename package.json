@@ -1,0 +1,12 @@
+{
+  "name": "shyam-residency-crm",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "sync-core": "node scripts/sync-core.mjs"
+  }
+}

@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FakeSpreadsheet, loadAppsScript, plain, read } from './fakes.mjs';
+
+const CLIENT_ID = 'test-client.apps.googleusercontent.com';
+const soon = () => Math.floor(Date.now() / 1000) + 3600;
+const claims = (over = {}) => ({
+  aud: CLIENT_ID, iss: 'https://accounts.google.com', exp: String(soon()),
+  email: 'admin@example.com', email_verified: 'true', ...over
+});
+
+function setUp(options) {
+  const env = loadAppsScript({ spreadsheet: new FakeSpreadsheet([], options) });
+  env.gas.setup();
+  env.properties.CLIENT_ID = CLIENT_ID;
+  env.state.tokeninfo = () => ({ code: 200, body: claims() });
+  env.post = (action, payload, idToken = 'good-token') =>
+    JSON.parse(env.gas.doPost({ postData: { contents: JSON.stringify({ action, idToken, payload }) } }).content);
+  return env;
+}
+
+test('manifest is valid and narrow', () => {
+  const manifest = JSON.parse(read('apps-script/appsscript.json'));
+  assert.equal(manifest.timeZone, 'Asia/Kolkata');
+  assert.equal(manifest.runtimeVersion, 'V8');
+  assert.deepEqual(manifest.webapp, { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' });
+  assert.equal(manifest.oauthScopes.length, 4);
+});
+
+test('token verification', () => {
+  const env = setUp();
+  assert.equal(env.post('bootstrap', {}).ok, true);
+  const rejected = [
+    claims({ aud: 'someone-else.apps.googleusercontent.com' }),
+    claims({ exp: String(Math.floor(Date.now() / 1000) - 10) }),
+    claims({ email_verified: 'false' }),
+    claims({ iss: 'https://evil.example.com' }),
+    claims({ email: undefined })
+  ];
+  rejected.forEach((body, i) => {
+    env.state.tokeninfo = () => ({ code: 200, body });
+    assert.equal(env.post('bootstrap', {}, 'bad-' + i).error.code, 'UNAUTHENTICATED', 'case ' + i);
+  });
+  env.state.tokeninfo = () => ({ code: 400, body: { error: 'invalid_token' } });
+  assert.equal(env.post('bootstrap', {}, 'garbage').error.code, 'UNAUTHENTICATED');
+  assert.equal(env.post('bootstrap', {}, '').error.code, 'UNAUTHENTICATED');
+  env.state.tokeninfo = () => ({ code: 500, body: {} });
+  assert.equal(env.post('bootstrap', {}, 'other').error.code, 'SERVER');
+  env.state.tokeninfo = () => ({ code: 200, body: claims({ email: 'stranger@example.com' }) });
+  assert.equal(env.post('bootstrap', {}, 'stranger').error.code, 'FORBIDDEN');
+});
+
+test('a verified token is cached under its hash, never longer than it lives', () => {
+  const env = setUp();
+  env.post('bootstrap', {});
+  env.post('bootstrap', {});
+  assert.equal(env.state.fetches.length, 1);
+  const [[key, entry]] = [...env.cache];
+  assert.ok(!key.includes('good-token'));
+  assert.equal(entry.ttl, 300);
+  env.state.tokeninfo = () => ({ code: 200, body: claims({ exp: String(Math.floor(Date.now() / 1000) + 60) }) });
+  env.post('bootstrap', {}, 'short-lived');
+  assert.ok([...env.cache.values()][1].ttl <= 60);
+});
+
+test('doPost: errors, lock and no leaked internals', () => {
+  const env = setUp();
+  assert.equal(JSON.parse(env.gas.doPost({ postData: { contents: 'not json' } }).content).error.code, 'VALIDATION');
+  env.state.locked = true;
+  assert.equal(env.post('lead.save', { lead: { name: 'A', remark: 'r' } }).error.code, 'BUSY');
+  assert.equal(env.post('bootstrap', {}).ok, true, 'reads do not need the lock');
+  env.state.locked = false;
+  env.spreadsheet.sheets = env.spreadsheet.sheets.filter((s) => s.name !== 'Leads');
+  const reply = env.post('bootstrap', {});
+  assert.deepEqual(reply.error, { code: 'SERVER', message: 'Something went wrong. Please try again.' });
+  assert.equal(env.state.errors.length, 1);
+});
+
+for (const stripsApostrophe of [true, false]) {
+  test(`text that looks like a formula round-trips (Sheets strips the apostrophe: ${stripsApostrophe})`, () => {
+    const env = setUp({ stripsApostrophe });
+    const values = {
+      name: '=HYPERLINK("http://example.com","x")', remark: '-5 floors', location: '@home',
+      budget: '+50 lakh', nextAction: "'quoted'", mobile: '+971500000001'
+    };
+    const saved = env.post('lead.save', { lead: values }).data.lead;
+    const sheet = env.spreadsheet.getSheetByName('Leads');
+    const back = env.post('bootstrap', {}).data.leads[0];
+    for (const [field, value] of Object.entries(values)) {
+      assert.equal(saved[field], value, field);
+      assert.equal(back[field], value, field);
+    }
+    assert.deepEqual(sheet.formulas, [], 'nothing reached a cell as a formula');
+    const edited = env.post('lead.save', { lead: { id: back.id, updatedAt: back.updatedAt, remark: '=1+1' } });
+    assert.equal(edited.data.lead.remark, '=1+1');
+    assert.equal(env.post('bootstrap', {}).data.leads[0].remark, '=1+1');
+  });
+}
+
+test('Store reads by header name, keeps extra columns and converts Date cells', () => {
+  const env = setUp();
+  env.post('lead.save', { lead: { name: 'A Buyer', remark: 'r' } });
+  const sheet = env.spreadsheet.getSheetByName('Leads');
+  /* Someone reorders two columns, adds their own, and types real dates. */
+  const data = sheet.getDataRange().getValues();
+  const nameAt = data[0].indexOf('name');
+  data.forEach((line, i) => {
+    [line[0], line[nameAt]] = [line[nameAt], line[0]];
+    line.push(i ? 'keep me' : 'My column');
+  });
+  data[1][data[0].indexOf('date')] = new Date('2026-03-09T18:30:00Z');
+  data[1][data[0].indexOf('budget')] = 5000000;
+  sheet.data = data;
+  const lead = env.post('bootstrap', {}).data.leads[0];
+  assert.equal(lead.date, '2026-03-10');
+  assert.equal(lead.budget, '5000000');
+  assert.equal(lead.name, 'A Buyer');
+  assert.equal(env.post('lead.save', { lead: { id: lead.id, updatedAt: lead.updatedAt, location: 'East' } }).ok, true);
+  assert.equal(sheet.objects()[0]['My column'], 'keep me');
+  assert.equal(sheet.objects()[0].location, 'East');
+  assert.equal(sheet.objects()[0].id, 'SRP-001');
+});
+
+test('booleans survive the sheet', () => {
+  const env = setUp();
+  env.post('lead.save', { lead: { name: 'A', remark: 'r' } });
+  const made = env.post('followUp.save', { followUp: { leadId: 'SRP-001', dueDate: '2026-03-10' } }).data.followUp;
+  env.post('followUp.save', { followUp: { id: made.id, updatedAt: made.updatedAt, done: true } });
+  const data = plain(env.post('bootstrap', {}).data);
+  assert.equal(data.followUps[0].done, true);
+  assert.equal(data.me.active, true);
+  assert.equal(data.templates[0].active, true);
+});
