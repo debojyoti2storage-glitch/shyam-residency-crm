@@ -208,3 +208,41 @@ test('any Google account may enter while the switch is on; blocked people stay o
   env.state.locked = false;
   assert.equal(as('stranger@example.com').ok, true);
 });
+
+test('everyone who gets in is listed once on the Logins tab', () => {
+  const env = setUp();
+  const store = () => env.gas.Store.create(env.gas.SpreadsheetApp.getActiveSpreadsheet());
+  const as = (email) => {
+    env.state.tokeninfo = () => ({ code: 200, body: claims({ email }) });
+    return env.post('bootstrap', {}, 'token-' + email);
+  };
+  assert.equal(store().all('Logins').length, 0);
+  assert.equal(as('Friend@example.com').ok, true);
+  assert.equal(as('friend@example.com').ok, true);
+  assert.equal(as('admin@example.com').ok, true);
+  const list = store().all('Logins').map(plain);
+  assert.deepEqual(list.map((x) => x.email), ['friend@example.com', 'admin@example.com']);
+  assert.match(list[0].firstLogin, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+  assert.equal(list[0].lastLogin, list[0].firstLogin);
+
+  store().update('Logins', 'email', 'friend@example.com', { firstLogin: '2026-01-02 09:00', lastLogin: '2026-01-02 09:00' });
+  as('friend@example.com');
+  const again = store().all('Logins')[0];
+  assert.equal(again.firstLogin, '2026-01-02 09:00', 'first login is kept');
+  assert.notEqual(again.lastLogin, '2026-01-02 09:00', 'last login moves on');
+
+  store().update('Staff', 'email', 'friend@example.com', { active: false });
+  store().update('Logins', 'email', 'friend@example.com', { lastLogin: '2026-01-02 09:00' });
+  assert.equal(as('friend@example.com').error.code, 'FORBIDDEN');
+  assert.equal(store().all('Logins')[0].lastLogin, '2026-01-02 09:00', 'a blocked person is not logged in');
+});
+
+test('login still works when the Logins tab is missing or busy', () => {
+  const env = setUp();
+  env.state.locked = true;
+  assert.equal(env.post('bootstrap', {}).ok, true);
+  env.state.locked = false;
+  const ss = env.gas.SpreadsheetApp.getActiveSpreadsheet();
+  ss.sheets.splice(ss.sheets.findIndex((x) => x.getName() === 'Logins'), 1);
+  assert.equal(env.post('bootstrap', {}).ok, true);
+});

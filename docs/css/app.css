@@ -302,3 +302,5 @@ a.bar-row:hover .bar-label { text-decoration: underline; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+
+.policy { max-width: 680px; margin: 24px auto; line-height: 1.55; }

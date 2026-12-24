@@ -36,6 +36,7 @@ function run_(e) {
   if (WRITE_ACTIONS.indexOf(body.action) < 0) {
     if (body.action === 'bootstrap') admitNewcomer_(email);
     var result = handle_(email, body);
+    if (body.action === 'bootstrap') recordLogin_(email);
     return body.action === 'bootstrap' && adoptTypedLeads_() ? handle_(email, body) : result;
   }
 
@@ -61,7 +62,8 @@ function context_(email) {
   return {
     email: email,
     now: now.toISOString(),
-    today: Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd')
+    today: Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd'),
+    clock: Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd HH:mm')
   };
 }
 
@@ -78,6 +80,24 @@ function admitNewcomer_(email) {
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
+  }
+}
+
+/* Keeps the Logins tab. A problem here is only noted: it must never stop anyone from logging in. */
+function recordLogin_(email) {
+  try {
+    var ss = spreadsheet_();
+    if (!CRMCore.loginIsNews(Store.create(ss), context_(email))) return;
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) return;
+    try {
+      CRMCore.recordLogin(Store.create(ss), context_(email));
+      SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (err) {
+    console.error(err && err.stack ? err.stack : err);
   }
 }
 

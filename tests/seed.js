@@ -141,5 +141,5 @@ export function seed(todayISO) {
   };
   const Settings = Object.entries(lists).map(([key, values]) => ({ key, value: JSON.stringify(values) }));
 
-  return { Leads, Visits, FollowUps, Bookings, Activity, Staff, Templates, Settings };
+  return { Leads, Visits, FollowUps, Bookings, Activity, Staff, Logins: [], Templates, Settings };
 }

@@ -134,9 +134,15 @@ export function loadAppsScript({ spreadsheet = new FakeSpreadsheet(), email = 'a
       Charset: { UTF_8: 'utf8' },
       computeDigest: (algorithm, text) => [...crypto.createHash(algorithm).update(text).digest()],
       base64EncodeWebSafe: (bytes) => Buffer.from(bytes).toString('base64url'),
-      formatDate: (date, timeZone) => new Intl.DateTimeFormat('en-CA', {
-        timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
-      }).format(date)
+      formatDate: (date, timeZone, format) => {
+        const day = new Intl.DateTimeFormat('en-CA', {
+          timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+        }).format(date);
+        if (format !== 'yyyy-MM-dd HH:mm') return day;
+        return day + ' ' + new Intl.DateTimeFormat('en-GB', {
+          timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        }).format(date);
+      }
     },
     UrlFetchApp: {
       fetch: (url) => {

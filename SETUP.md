@@ -121,6 +121,8 @@ On the **Settings** tab, the row `anyGoogleAccount` decides:
 - `TRUE` (the starting value): anyone with a Google account can log in. Each new person is added to the **Staff** tab by their first login.
 - `FALSE`: only people already on the **Staff** tab with `active` = `TRUE` can log in.
 
+The **Logins** tab lists everyone who got in, with their first and last login (India time, updated at most once an hour).
+
 To block one person, set their `active` to `FALSE`. Do not delete their row while the login is open, or they can join again.
 
 ## Adding numbers in the sheet

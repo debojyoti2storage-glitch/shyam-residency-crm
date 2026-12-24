@@ -21,6 +21,7 @@ var CRMCore = (function () {
       'status', 'notes', 'createdBy', 'createdAt', 'updatedAt'],
     Activity: ['id', 'at', 'by', 'leadId', 'type', 'detail'],
     Staff: ['email', 'name', 'role', 'mobile', 'active'],
+    Logins: ['email', 'firstLogin', 'lastLogin'],
     Templates: ['id', 'name', 'body', 'active'],
     Settings: ['key', 'value']
   };
@@ -712,6 +713,19 @@ var CRMCore = (function () {
     return true;
   }
 
+  /* Lists who logged in and when. lastLogin moves at most once an hour, so refreshing the page is cheap. */
+  function loginIsNews(store, ctx) {
+    var seen = findBy(rows(store, 'Logins'), 'email', lower(ctx.email));
+    return !seen || text(seen.lastLogin).slice(0, 13) !== ctx.clock.slice(0, 13);
+  }
+
+  function recordLogin(store, ctx) {
+    var email = lower(ctx.email);
+    if (!loginIsNews(store, ctx)) return;
+    if (findBy(rows(store, 'Logins'), 'email', email)) store.update('Logins', 'email', email, { lastLogin: ctx.clock });
+    else store.insert('Logins', { email: email, firstLogin: ctx.clock, lastLogin: ctx.clock });
+  }
+
   function handle(store, ctx, action, payload) {
     var email = lower(ctx && ctx.email);
     var me = email && rows(store, 'Staff').filter(function (s) {
@@ -729,6 +743,8 @@ var CRMCore = (function () {
     adoptTypedLeads: adoptTypedLeads,
     isNewcomer: isNewcomer,
     admitNewcomer: admitNewcomer,
+    loginIsNews: loginIsNews,
+    recordLogin: recordLogin,
     SCHEMA: SCHEMA,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     DEFAULT_TEMPLATES: DEFAULT_TEMPLATES,

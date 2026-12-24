@@ -12,7 +12,8 @@ export function render(container, params = {}) {
     h('h1', null, `${CONFIG.PROJECT_NAME} CRM`),
     h('p', { class: 'muted' }, 'Sign in with your Google account to continue.'),
     message,
-    buttonBox);
+    buttonBox,
+    h('p', { class: 'small' }, h('a', { href: 'privacy.html' }, 'Privacy policy')));
   container.replaceChildren(card);
 
   const showButton = () => {
