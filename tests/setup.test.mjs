@@ -42,17 +42,21 @@ function legacySpreadsheet() {
 function run(prepare) {
   const spreadsheet = legacySpreadsheet();
   const env = loadAppsScript({ spreadsheet });
-  prepare?.(spreadsheet, env);
+  (prepare ?? withAdmin)(spreadsheet, env);
   env.summary = plain(env.gas.setup());
   env.rows = (tab) => env.gas.Store.create(spreadsheet).all(tab).map(plain);
   return env;
 }
 
-const withRavi = (spreadsheet) => spreadsheet.sheets.push(new FakeSheet('Staff', [
-  ['email', 'name', 'role', 'mobile', 'active'], ['ravi@example.com', 'Ravi Demo', 'staff', '', 'TRUE']
+const withStaff = (...people) => (spreadsheet) => spreadsheet.sheets.push(new FakeSheet('Staff', [
+  ['email', 'name', 'role', 'mobile', 'active'], ...people
 ]));
+const ADMIN = ['admin@example.com', 'admin', 'admin', '', 'TRUE'];
+const RAVI = ['ravi@example.com', 'Ravi Demo', 'staff', '', 'TRUE'];
+const withAdmin = withStaff(ADMIN);
+const withRavi = withStaff(RAVI, ADMIN);
 
-test('setup creates tabs, defaults and the first admin, and reports what it did', () => {
+test('setup creates tabs and defaults, and reports what it did', () => {
   const env = run();
   for (const tab of Object.keys(plain(env.gas.CRMCore.SCHEMA))) {
     const sheet = env.spreadsheet.getSheetByName(tab);
@@ -71,7 +75,7 @@ test('setup creates tabs, defaults and the first admin, and reports what it did'
   assert.equal(env.summary.unparsedDates, 3);
 });
 
-test('a staff list made before setup maps names, and an admin is still added', () => {
+test('a staff list made before setup maps names', () => {
   const env = run(withRavi);
   assert.deepEqual(env.rows('Staff').map((s) => [s.email, s.role]),
     [['ravi@example.com', 'staff'], ['admin@example.com', 'admin']]);
@@ -173,4 +177,22 @@ test('imported data works through the API rules', () => {
   const data = plain(env.gas.CRMCore.handle(env.gas.Store.create(env.spreadsheet),
     { email: 'ravi@example.com', now: new Date().toISOString(), today: '2026-03-10' }, 'bootstrap', {}));
   assert.deepEqual(data.leads.map((l) => l.name), ['Asha Demo']);
+});
+
+test('without an admin nobody is promoted, and the import waits until every lead has an owner', () => {
+  const env = run(withStaff(RAVI));
+  assert.deepEqual(env.rows('Staff').map((s) => [s.email, s.role]), [['ravi@example.com', 'staff']]);
+  assert.equal(env.summary.leads, 0);
+  assert.equal(env.rows('Leads').length, 0);
+  assert.equal(env.properties.IMPORT_STATE, undefined);
+  assert.match(env.summary.note, /Ghost Person/);
+  assert.match(env.summary.note, /rows 5/);
+
+  env.spreadsheet.getSheetByName('Staff').data.push(['ghost@example.com', 'Ghost Person', 'staff', '', 'TRUE']);
+  env.spreadsheet.getSheetByName('Sales Tracking').data[4][9] = 'Ravi Demo';
+  const again = plain(env.gas.setup());
+  assert.equal(again.leads, 3);
+  assert.deepEqual(env.rows('Leads').map((l) => l.assignedTo).sort(),
+    ['ghost@example.com', 'ravi@example.com', 'ravi@example.com']);
+  assert.ok(env.rows('Staff').every((s) => s.role === 'staff'));
 });

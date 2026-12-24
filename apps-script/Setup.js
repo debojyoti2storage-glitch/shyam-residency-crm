@@ -28,7 +28,7 @@ function menuSetup() {
       s.note + '\n\nImported: ' + s.leads + ' leads, ' + s.visits + ' visits, ' + s.followUps +
       ' follow-ups, ' + s.bookings + ' bookings.\nRows skipped (no customer name): ' + s.skipped +
       (s.skippedRows.length ? ' (rows ' + s.skippedRows.join(', ') + ')' : '') +
-      (s.unknownAssignees.length ? '\nNames not found in Staff (given to you): ' + s.unknownAssignees.join(', ') : ''),
+      (s.leads && s.unknownAssignees.length ? '\nNames not found in Staff (given to the admin): ' + s.unknownAssignees.join(', ') : ''),
       ui.ButtonSet.OK);
   } catch (err) {
     ui.alert('CRM setup stopped', err.message || String(err), ui.ButtonSet.OK);
@@ -60,11 +60,12 @@ function setup() {
     ensureTabs_(ss);
     var store = Store.create(ss);
     ensureDefaults_(store);
-    var adminEmail = ensureAdmin_(store);
+    var me = String(Session.getEffectiveUser().getEmail() || Session.getActiveUser().getEmail()).toLowerCase();
+    var adminEmail = findAdmin_(store, me);
 
     var summary = {
       leads: 0, visits: 0, followUps: 0, bookings: 0, skipped: 0, skippedRows: [],
-      unknownAssignees: [], unparsedDates: 0, note: ''
+      unknownAssignees: [], unassignedRows: [], unparsedDates: 0, note: ''
     };
     var state = properties.getProperty('IMPORT_STATE');
     var legacy = ss.getSheets().filter(function (sheet) {
@@ -79,7 +80,18 @@ function setup() {
     } else if (!legacy) {
       summary.note = 'Tabs checked. No "' + LEGACY_TAB + '" tab found, so nothing was imported.';
     } else {
-      var data = readLegacy_(legacy, store, adminEmail, summary);
+      var data = readLegacy_(legacy, store, adminEmail, me, summary);
+      if (!adminEmail && (summary.unknownAssignees.length || summary.unassignedRows.length)) {
+        /* Nobody could see these leads in the CRM, so ask first instead of importing them. */
+        summary.leads = summary.visits = summary.followUps = summary.bookings = 0;
+        summary.note = 'Tabs checked, but nothing was imported yet.' +
+          (summary.unknownAssignees.length ? ' Add these people to the Staff tab with their email and active = TRUE, ' +
+            'spelled the same way: ' + summary.unknownAssignees.join(', ') + '.' : '') +
+          (summary.unassignedRows.length ? ' Fill in "Assigned To" in ' + LEGACY_TAB + ' rows ' +
+            summary.unassignedRows.join(', ') + '.' : '') + ' Then run this again.';
+        Logger.log(JSON.stringify(summary));
+        return summary;
+      }
       properties.setProperty('IMPORT_STATE', 'started');
       store.insertMany('Visits', data.visits);
       store.insertMany('FollowUps', data.followUps);
@@ -137,23 +149,11 @@ function ensureDefaults_(store) {
   if (!store.all('Templates').length) store.insertMany('Templates', CRMCore.DEFAULT_TEMPLATES);
 }
 
-/* Makes sure there is an active admin; returns the email imported rows are credited to. */
-function ensureAdmin_(store) {
-  var me = String(Session.getEffectiveUser().getEmail() || Session.getActiveUser().getEmail()).toLowerCase();
-  var staff = store.all('Staff');
-  var mine = staff.filter(function (s) { return s.email.trim().toLowerCase() === me; })[0];
-  var admins = staff.filter(function (s) { return s.role === 'admin' && s.active; });
-  if (!admins.length) {
-    if (!me) throw new Error('Could not read your email address. Add yourself to the Staff tab as an admin.');
-    if (mine) {
-      store.update('Staff', 'email', mine.email, { role: 'admin', active: true });
-    } else {
-      store.insert('Staff', { email: me, name: me.split('@')[0], role: 'admin', mobile: '', active: true });
-    }
-    return me;
-  }
-  var self = admins.filter(function (s) { return s.email.trim().toLowerCase() === me; })[0];
-  return (self || admins[0]).email.trim().toLowerCase();
+/* The active admin who receives leads with an unknown assignee, or '' when nobody is an admin. */
+function findAdmin_(store, me) {
+  var emails = store.all('Staff').filter(function (s) { return s.role === 'admin' && s.active; })
+    .map(function (s) { return s.email.trim().toLowerCase(); });
+  return emails.indexOf(me) >= 0 ? me : emails[0] || '';
 }
 
 /* ---------- legacy import ---------- */
@@ -217,7 +217,7 @@ function mapStatus_(status, status2, visits, today) {
   return texts.length ? 'WIP' : 'New';
 }
 
-function readLegacy_(sheet, store, adminEmail, summary) {
+function readLegacy_(sheet, store, adminEmail, importedBy, summary) {
   var values = sheet.getDataRange().getValues();
   var now = new Date();
   var at = now.toISOString();
@@ -308,10 +308,11 @@ function readLegacy_(sheet, store, adminEmail, summary) {
       if (assigneeName && summary.unknownAssignees.indexOf(assigneeName) < 0) {
         summary.unknownAssignees.push(assigneeName);
       }
+      if (!assigneeName) summary.unassignedRows.push(item.row);
     }
 
     function child(prefix, fields) {
-      var row = { id: newId(prefix), leadId: id, createdBy: adminEmail, createdAt: at, updatedAt: at };
+      var row = { id: newId(prefix), leadId: id, createdBy: importedBy, createdAt: at, updatedAt: at };
       Object.keys(fields).forEach(function (k) { row[k] = fields[k]; });
       return row;
     }
@@ -414,7 +415,7 @@ function readLegacy_(sheet, store, adminEmail, summary) {
       nextAction: get('nextAction'), createdAt: at, updatedAt: at
     });
     out.activity.push({
-      id: newId('A-'), at: at, by: adminEmail, leadId: id, type: 'import',
+      id: newId('A-'), at: at, by: importedBy, leadId: id, type: 'import',
       detail: join_([
         'Imported from ' + LEGACY_TAB + ' row ' + item.row,
         item.originalId && item.originalId !== id ? 'Old lead ID: ' + item.originalId : '',

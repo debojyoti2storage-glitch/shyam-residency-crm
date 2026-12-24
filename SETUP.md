@@ -21,14 +21,14 @@ Keep this sheet private. Do **not** share it with staff: they use the CRM websit
 
 ## 2. List your staff before importing (strongly recommended)
 
-The import happens **only once**. Old leads are given to the right person only if that person is already listed; otherwise they are all given to you (and can be reassigned one by one later).
+The import happens **only once**. Each old lead goes to the person named in **Assigned To**. If nobody is an admin and a name is missing from the list, setup imports nothing and tells you which names to add. If there is an admin, unmatched leads go to the admin.
 
 1. In the new sheet, click **+** (bottom left) to add a tab. Rename it to exactly `Staff`.
 2. In row 1 type these five headings, one per cell: `email`, `name`, `role`, `mobile`, `active`
-3. Add one row per person, **including yourself**:
+3. Add one row per person who will use the CRM:
    - `email`: the Google address they will sign in with
    - `name`: spelled exactly as in the **Assigned To** column of Sales Tracking
-   - `role`: `admin` for you, `staff` for others
+   - `role`: `staff`. (`admin` is optional: an admin sees every lead, can reassign leads and gets the Admin screen. Setup never makes anyone an admin.)
    - `mobile`: 10 digits (optional)
    - `active`: `TRUE`
 
@@ -98,7 +98,7 @@ What this depends on: your staff protecting their Google accounts (turn on 2-Ste
    ```
 
 3. Click **Commit changes**.
-4. Wait a few minutes, open your site and press **Ctrl+F5**. Sign in with your owner account.
+4. Wait a few minutes, open your site and press **Ctrl+F5**. Sign in with an account listed on the Staff tab.
 
 Both values are safe to be public. Never put customer data, the sheet's address or any password in the repository.
 
@@ -108,7 +108,9 @@ If the site is not published yet: in the repository go to **Settings > Pages**, 
 
 In the CRM open **Admin > Staff > Add staff**. Enter the exact Google email, name, role and mobile. Send them the site address. They click **Sign in with Google**.
 
-When someone leaves: **Admin > Staff > Deactivate**, then reassign their leads. There must always be at least one active admin.
+Without an admin, do all of this in the sheet instead: add people on the **Staff** tab, set `active` to `FALSE` when someone leaves, and change `assignedTo` on the **Leads** tab to move a lead. Each person sees only their own leads, so only the sheet's owner can see them all.
+
+With an admin, when someone leaves: **Admin > Staff > Deactivate**, then reassign their leads. The last active admin cannot be removed from inside the CRM.
 
 ## After a code change: publish a new version
 

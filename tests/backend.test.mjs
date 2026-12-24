@@ -12,6 +12,8 @@ const claims = (over = {}) => ({
 function setUp(options) {
   const env = loadAppsScript({ spreadsheet: new FakeSpreadsheet([], options) });
   env.gas.setup();
+  env.gas.Store.create(env.spreadsheet ?? env.gas.SpreadsheetApp.getActiveSpreadsheet()).insert('Staff',
+    { email: 'admin@example.com', name: 'admin', role: 'admin', mobile: '', active: true });
   env.properties.CLIENT_ID = CLIENT_ID;
   env.state.tokeninfo = () => ({ code: 200, body: claims() });
   env.post = (action, payload, idToken = 'good-token') =>
